@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>원료 수입관리</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>원료 수입관리</h1>
+      <div class="sub">수입식품 조회, 원료 리스트, 견적서·거래처, 수입진행을 한곳에서 관리합니다.</div>
+    </div>
+  </header>
+  <nav class="tabs" id="tabs" role="tablist">
+    <button class="tab" role="tab" data-tab="search" type="button">① 수입식품 검색</button>
+    <button class="tab" role="tab" data-tab="materials" type="button">② 원료 리스트</button>
+    <button class="tab" role="tab" data-tab="quotes" type="button">③ 견적서·거래처</button>
+    <button class="tab" role="tab" data-tab="progress" type="button">④ 수입진행</button>
+  </nav>
+  <div id="loadnote" class="note" hidden>데이터에 아직 연결되지 않았습니다. 잠시 후에도 같으면 새로고침해 주세요.</div>
+  <div id="rolenote" class="note" hidden>보기 전용 권한입니다. 등록과 수정은 편집 권한이 있는 사람만 할 수 있습니다.</div>
+
+  <!-- ① 수입식품 검색 -->
+  <section class="sec" id="sec-search" hidden>
+    <div class="stats" id="s_stats"></div>
+    <div class="bar">
+      <input type="search" id="s_q" placeholder="원료명 · 제품명 · 원산지 검색" aria-label="원료 검색">
+      <input type="search" id="s_imp" placeholder="수입사 이름" aria-label="수입사 검색">
+      <button class="btn" id="s_upBtn" type="button">식품안전나라 데이터 올리기</button>
+    </div>
+    <div id="s_upload" class="panel editor" hidden></div>
+    <div class="panel tablebox" id="s_list"></div>
+    <div id="s_detail"></div>
+  </section>
+
+  <!-- ② 원료 리스트 -->
+  <section class="sec" id="sec-materials" hidden>
+    <div class="row between">
+      <div class="bar" style="flex:1">
+        <input type="search" id="m_q" placeholder="원료명, 공급사, 원산지 검색" aria-label="원료 검색">
+        <select id="m_ft" aria-label="구분 필터"><option value="">구분 전체</option><option>직수입</option><option>수입품 구매</option></select>
+        <select id="m_fc" aria-label="제조국 필터"><option value="">제조국 전체</option></select>
+      </div>
+      <div class="row"><button class="btn" id="m_xls" type="button">엑셀 다운로드</button><button class="btn primary" id="m_new" type="button">+ 원료 추가</button></div>
+    </div>
+    <div class="panel tablebox" id="m_list"></div>
+    <div id="m_host"></div>
+  </section>
+
+  <!-- ③ 견적서·거래처 -->
+  <section class="sec" id="sec-quotes" hidden>
+    <div class="subtabs" id="q_sub">
+      <button class="stab" data-sub="compose" type="button">견적서 작성</button>
+      <button class="stab" data-sub="library" type="button">견적서 라이브러리</button>
+      <button class="stab" data-sub="customers" type="button">거래처</button>
+    </div>
+    <div id="q_compose"></div>
+    <div id="q_library" hidden></div>
+    <div id="q_customers" hidden></div>
+  </section>
+
+  <!-- ④ 수입진행 -->
+  <section class="sec" id="sec-progress" hidden>
+    <div class="stats" id="p_stats"></div>
+    <div class="bar">
+      <input type="search" id="p_q" placeholder="P.O번호, 거래처, 원료명, AWB, HS CODE 검색" aria-label="검색">
+      <select id="p_fs" aria-label="상태 필터"></select>
+      <select id="p_fp" aria-label="대금 필터"><option value="">대금 전체</option><option value="unpaid">미지급 있음</option><option value="paid">지급 완료</option></select>
+      <button class="btn" id="p_xls" type="button">엑셀 다운로드</button>
+      <button class="btn primary" id="p_new" type="button">+ 새 P.O 등록</button>
+    </div>
+    <div class="panel tablebox" id="p_list"></div>
+    <div id="p_host"></div>
+  </section>
+</div>
+<div id="toast" class="toast" hidden></div>
+<datalist id="dl_cust"></datalist>
+<datalist id="dl_mat"></datalist>
+<datalist id="dl_ref"></datalist>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="script.js"></script>
+
+</body>
+</html>
