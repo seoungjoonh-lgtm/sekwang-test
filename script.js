@@ -332,12 +332,13 @@ function pEditor(){
    '<fieldset><legend>일정</legend><div class="grid">'+fld("f_orderDate","오더일자",it.orderDate,"date")+fld("f_poDate","P.O 발송일자",it.poDate,"date")+fld("f_awb","AWB 번호",it.awb)+fld("f_awbDate","AWB 발행일자",it.awbDate,"date")+fld("f_eta","입항 예정일",it.eta,"date")+'</div></fieldset>'+
    '<fieldset><legend>대금 지급</legend><div id="payRows"></div>'+(canWrite?'<button class="btn" id="addPay" type="button">+ 지급 내역 추가</button>':'')+'<div class="sum" id="paySum" style="margin-top:10px"></div></fieldset>'+
    '<fieldset><legend>서류함</legend>'+(isNew?'<div class="mut">P.O를 저장하면 서류를 올릴 수 있습니다.</div>':'<div id="p_docs"></div>')+'</fieldset>'+
-   '<div class="actions"><div>'+(!isNew&&canWrite?'<button class="btn danger" id="pDel" type="button">이 P.O 삭제</button>':'')+'</div><div class="row">'+(!isNew&&canWrite?'<button class="btn" id="pCopy" type="button">복사해서 새 P.O</button>':'')+'<button class="btn" id="pCancel" type="button">취소</button>'+(canWrite?'<button class="btn primary" id="pSave" type="button">저장</button>':'')+'</div></div></div>';
+   '<div class="actions"><div>'+(!isNew&&canWrite?'<button class="btn danger" id="pDel" type="button">이 P.O 삭제</button>':'')+'</div><div class="row">'+(!isNew&&canWrite?'<button class="btn" id="pStock" type="button">재고 입고 등록</button><button class="btn" id="pCopy" type="button">복사해서 새 P.O</button>':'')+'<button class="btn" id="pCancel" type="button">취소</button>'+(canWrite?'<button class="btn primary" id="pSave" type="button">저장</button>':'')+'</div></div></div>';
   pPay();pCalc();
   if(!isNew)mountDocs($("p_docs"),{get:function(){return P.editing},id:P.sel,col:"imports",types:DOC_IMP,bundle:true,label:function(){return P.editing.po}});
   $("pClose").onclick=$("pCancel").onclick=pClose;
   if($("p_load"))$("p_load").onchange=function(){if(this.value)pOpenCopy(this.value)};
   if($("pCopy"))$("pCopy").onclick=function(){pPull();pStartCopy(P.editing)};
+  if($("pStock"))$("pStock").onclick=pToStock;
   Array.prototype.forEach.call(host.querySelectorAll("[data-chip]"),function(b){b.onclick=function(){var t=$("f_notes"),c=b.getAttribute("data-chip");if(t.value.indexOf(c)<0)t.value=(t.value?t.value.replace(/\s+$/,"")+"\n":"")+c}});
   ["f_price","f_qty","f_cur","f_duty"].forEach(function(i){$(i).addEventListener("input",pCalc)});
   if($("addPay"))$("addPay").onclick=function(){pPull();P.editing.payments.push({label:"",amount:"",date:"",paid:false});pPay();pCalc()};
@@ -483,6 +484,327 @@ function rXls(){
   $("r_new").onclick=function(){if(!canWrite){toast("등록 권한이 없습니다");return}rOpen("new")};
   $("r_xls").onclick=rXls;
   Array.prototype.forEach.call(document.querySelectorAll("#p_sub .stab"),function(b){b.onclick=function(){pSub(b.getAttribute("data-sub"))}});
+})();
+
+/* ---------- ⑤ 국내 주문·요청 (발주 · 샘플요청 · 서류요청) ---------- */
+var O_TYPES=["발주","샘플요청","서류요청"];
+var O_STATUSES=["접수","준비중","출고완료","회신완료","보류","취소"];
+var O_REQDOCS=["COA","MSDS","시험성적서","C/O(원산지증명서)","원료규격서","제조공정도","원재료 배합비","Non-GMO 증명","알레르기 정보","기능성원료 인정서"];
+var DOC_ORD=["발주서","샘플요청서","서류요청서","거래명세서","회신 서류","기타"];
+var DOC_LOT=["COA","MSDS","시험성적서","C/O(원산지증명서)","수입신고필증","한글라벨","원료규격서","기타"];
+var O={sel:null,editing:null,view:"cal",ym:null},K={sel:null,editing:null,view:"mat",mat:""};
+S.orders=[];S.lots=[];
+function oDue(o){return o.dueDate||""}
+function oStClass(s){return s==="출고완료"||s==="회신완료"?"p-ok":s==="취소"||s==="보류"?"p-mut":s==="준비중"?"p-info":"p-warn"}
+function oTypeClass(t){return t==="발주"?"p-ok":t==="샘플요청"?"p-warn":"p-info"}
+function oDone(o){return ["출고완료","회신완료","취소"].indexOf(o.status)>=0}
+function oSummary(o){
+  var ls=(o.lines||[]).filter(function(l){return String(l.material||"").trim()});
+  if(o.type==="서류요청")return (o.reqDocs||[]).join(", ")||"서류요청";
+  return ls.map(function(l){return l.material+(n(l.qty)?" "+n(l.qty)+(l.unit||"kg"):"")}).join(", ")||"-";
+}
+function oFiltered(){
+  var q=$("o_q").value.trim().toLowerCase(),ft=$("o_ft").value,fs=$("o_fs").value;
+  return S.orders.filter(function(o){
+    if(ft&&o.type!==ft)return false;
+    if(fs&&o.status!==fs)return false;
+    return !q||[o.customer,o.contact,o.place,o.memo,oSummary(o)].join(" ").toLowerCase().indexOf(q)>=0;
+  });
+}
+function oStats(){
+  var s=$("o_stats");s.textContent="";var t=today(),wk=new Date(Date.now()+7*864e5);var w=wk.getFullYear()+"-"+String(wk.getMonth()+1).padStart(2,"0")+"-"+String(wk.getDate()).padStart(2,"0");
+  var open=S.orders.filter(function(o){return !oDone(o)&&o.status!=="보류"});
+  var late=open.filter(function(o){return oDue(o)&&oDue(o)<t}).length,soon=open.filter(function(o){return oDue(o)>=t&&oDue(o)<=w}).length;
+  [["처리할 주문·요청",open.length+"건"],["7일 안에 납품·회신",soon+"건"],["기한 지남",late+"건"],["이번 달 접수",S.orders.filter(function(o){return String(o.receivedDate||"").slice(0,7)===t.slice(0,7)}).length+"건"]].forEach(function(r){
+    var d=document.createElement("div");d.className="stat";d.innerHTML='<div class="k">'+esc(r[0])+'</div><div class="v">'+esc(r[1])+'</div>';s.appendChild(d)});
+}
+function oRender(){
+  oStats();
+  Array.prototype.forEach.call(document.querySelectorAll("#o_view .stab"),function(b){b.setAttribute("aria-selected",b.getAttribute("data-v")===O.view?"true":"false")});
+  $("o_cal").hidden=O.view!=="cal";$("o_list").hidden=O.view!=="list";
+  if(O.view==="cal")oCal();else oList();
+}
+function oList(){
+  var box=$("o_list"),rows=oFiltered().sort(function(a,b){return String(oDue(a)||"9").localeCompare(String(oDue(b)||"9"))});
+  if(!S.orders.length){emptyBox(box,"접수된 주문·요청이 없습니다","“+ 접수 등록”으로 국내 거래처의 발주서, 샘플요청, 서류요청을 기록하세요.");return}
+  if(!rows.length){emptyBox(box,"조건에 맞는 건이 없습니다","검색어나 필터를 바꿔 보세요.");return}
+  var t=today();
+  drawTable(box,["납품·회신 요청일","유형","거래처","내용","접수일","상태","서류"],rows.map(function(o){
+    var late=!oDone(o)&&oDue(o)&&oDue(o)<t;
+    return{id:o.id,cells:['<span class="num"'+(late?' style="color:var(--bad);font-weight:700"':'')+'>'+esc(oDue(o)||"-")+'</span>'+(late?'<div class="mut" style="color:var(--bad)">기한 지남</div>':''),
+      '<span class="pill '+oTypeClass(o.type)+'">'+esc(o.type)+'</span>','<b>'+esc(o.customer)+'</b>'+(o.contact?'<div class="mut">'+esc(o.contact)+'</div>':''),esc(oSummary(o)),
+      '<span class="num">'+esc(o.receivedDate||"")+'</span>','<span class="pill '+oStClass(o.status)+'">'+esc(o.status||"접수")+'</span>','<span class="num">'+((o.docs||[]).length)+'개</span>']};
+  }),oOpen,O.sel,900);
+}
+function ymdOf(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
+function oCal(){
+  var box=$("o_cal");if(!O.ym)O.ym=today().slice(0,7);
+  var y=+O.ym.slice(0,4),m=+O.ym.slice(5,7)-1,first=new Date(y,m,1),start=new Date(y,m,1-first.getDay()),t=today();
+  var showRcv=O.showRcv!==false,rows=oFiltered(),byDue={},byRcv={};
+  rows.forEach(function(o){if(oDue(o))(byDue[oDue(o)]=byDue[oDue(o)]||[]).push(o);if(showRcv&&o.receivedDate)(byRcv[o.receivedDate]=byRcv[o.receivedDate]||[]).push(o)});
+  var h='<div class="cal-head"><div class="row"><button class="btn sm" id="cPrev" type="button" aria-label="이전 달">‹</button><h2>'+y+'년 '+(m+1)+'월</h2><button class="btn sm" id="cNext" type="button" aria-label="다음 달">›</button><button class="btn sm" id="cToday" type="button">이번 달</button></div>'+
+    '<div class="legend"><span><i style="background:var(--accent)"></i>발주</span><span><i style="background:var(--warn)"></i>샘플요청</span><span><i style="background:var(--info)"></i>서류요청</span><span>칸 = 납품·회신 요청일</span><label class="chk"><input type="checkbox" id="cRcv"'+(showRcv?" checked":"")+'>접수일도 표시</label></div></div><div class="cal-wrap"><div class="cal">'+
+    ["일","월","화","수","목","금","토"].map(function(d,i){return '<div class="dow'+(i===0?" sun":i===6?" sat":"")+'">'+d+'</div>'}).join("");
+  for(var i=0;i<42;i++){
+    var d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+i),k=ymdOf(d);
+    if(i>=35&&d.getMonth()!==m)break;
+    var evs=(byDue[k]||[]).map(function(o){return '<div class="ev t-'+esc(o.type)+(oDone(o)?" done":"")+'" data-id="'+esc(o.id)+'" title="'+esc(o.type+" · "+o.customer+" · "+oSummary(o)+" · "+(o.status||""))+'">'+esc((o.customer||"")+" · "+oSummary(o))+'</div>'}).join("")+
+      (byRcv[k]||[]).map(function(o){return '<div class="ev rcv t-'+esc(o.type)+'" data-id="'+esc(o.id)+'" title="'+esc("접수 · "+o.customer+" (납품 "+(oDue(o)||"미정")+")")+'">접수 · '+esc(o.customer||"")+'</div>'}).join("");
+    h+='<div class="day'+(d.getMonth()!==m?" out":"")+(k===t?" today":"")+'" data-day="'+k+'"><span class="dn">'+d.getDate()+'</span>'+evs+'</div>';
+  }
+  box.innerHTML=h+'</div></div>';
+  function mv(k){var d=new Date(y,m+k,1);O.ym=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");oCal()}
+  $("cPrev").onclick=function(){mv(-1)};$("cNext").onclick=function(){mv(1)};$("cToday").onclick=function(){O.ym=today().slice(0,7);oCal()};
+  $("cRcv").onchange=function(){O.showRcv=this.checked;oCal()};
+  Array.prototype.forEach.call(box.querySelectorAll(".ev"),function(e){e.onclick=function(ev){ev.stopPropagation();oOpen(e.getAttribute("data-id"))}});
+  Array.prototype.forEach.call(box.querySelectorAll(".day"),function(e){e.onclick=function(){if(!canWrite)return;oOpen("new",e.getAttribute("data-day"))}});
+}
+function oBlankLine(){return{material:"",lotId:"",qty:"",unit:"kg",price:""}}
+function oOpen(id,due){
+  var it=id==="new"?{type:"발주",status:"접수",receivedDate:today(),dueDate:due||"",lines:[oBlankLine()],reqDocs:[],docs:[]}:S.orders.filter(function(x){return x.id===id})[0];
+  if(!it)return;O.sel=id;O.editing=clone(it);if(!O.editing.lines||!O.editing.lines.length)O.editing.lines=[oBlankLine()];oEditor();
+  var g=$("o_dlg");if(!g.open){if(g.showModal)g.showModal();else g.setAttribute("open","")}
+}
+function oClose(){var g=$("o_dlg");if(g.open){try{g.close()}catch(e){g.removeAttribute("open")}}O.sel=null;O.editing=null}
+function lotOptions(mat,cur){
+  var ls=S.lots.filter(function(l){return !mat||l.material===mat}).sort(function(a,b){return String(a.expDate||"9").localeCompare(String(b.expDate||"9"))});
+  return '<option value="">LOT 선택</option>'+ls.map(function(l){var r=lotRemain(l);return '<option value="'+esc(l.id)+'"'+(l.id===cur?" selected":"")+'>'+esc((l.lotNo||"(LOT 미기재)")+" · 잔량 "+fmtQ(r)+(l.unit||"kg")+(l.expDate?" · ~"+l.expDate:""))+'</option>'}).join("");
+}
+function fmtQ(v){return (Math.round(v*1000)/1000).toLocaleString("ko-KR")}
+function oPull(){
+  if(!$("o_type"))return;var e=O.editing;
+  ["type","customer","contact","receivedDate","dueDate","place","status","memo"].forEach(function(k){e[k]=$("o_"+k).value});
+  e.lines=Array.prototype.map.call(document.querySelectorAll("#o_lines .ol"),function(r){return{material:r.querySelector(".lm").value,lotId:r.querySelector(".ll").value,qty:r.querySelector(".lq").value,unit:r.querySelector(".lu").value,price:r.querySelector(".lp").value}});
+  e.reqDocs=Array.prototype.filter.call(document.querySelectorAll("#o_req input"),function(c){return c.checked}).map(function(c){return c.value});
+}
+function oEditor(){
+  var host=$("o_host"),e=O.editing;if(!e){host.textContent="";return}
+  var isNew=O.sel==="new",d=canWrite?"":" disabled",ship=e.type!=="서류요청";
+  host.innerHTML='<div class="dlg-head"><h2>'+(isNew?"새 주문·요청 접수":esc(e.type+" · "+(e.customer||"")))+'</h2><button class="btn" id="oX" type="button">닫기 ✕</button></div><div class="dlg-body">'+
+    (e.shipped?'<div class="note" style="color:var(--ok);background:var(--ok-soft)">'+esc(e.shippedDate||"")+' 출고 처리되어 재고에서 차감되었습니다. 품목·LOT·수량을 고치려면 먼저 “출고 취소”를 누르세요.</div>':'')+
+    '<fieldset><legend>접수 정보</legend><div class="grid">'+selF("o_type","유형",O_TYPES,e.type)+fld("o_customer","거래처",e.customer,"text",'list="dl_cust"')+fld("o_contact","담당자",e.contact)+fld("o_receivedDate","접수일",e.receivedDate,"date")+fld("o_dueDate",(e.type==="서류요청"?"회신 요청일":"납품 요청일"),e.dueDate,"date")+fld("o_place","납품 장소",e.place)+selF("o_status","진행 상태",O_STATUSES,e.status||"접수")+'</div></fieldset>'+
+    (ship?'<fieldset><legend>품목 · 출고 LOT</legend><div class="ol mut" style="margin-bottom:4px"><span>원료명</span><span>출고 LOT</span><span>수량</span><span>단위</span><span>'+(e.type==="발주"?"단가":"")+'</span><span></span></div><div id="o_lines"></div>'+(canWrite&&!e.shipped?'<button class="btn" id="oAddL" type="button">+ 품목 추가</button>':'')+'<div id="o_lotdocs" style="margin-top:12px"></div></fieldset>':'<div id="o_lines" hidden></div>')+
+    '<fieldset><legend>'+(e.type==="서류요청"?"요청 서류":"함께 보낼 서류")+'</legend><div id="o_req" class="row" style="flex-wrap:wrap;gap:6px 14px">'+O_REQDOCS.map(function(x){return '<label class="chk"><input type="checkbox" value="'+esc(x)+'"'+((e.reqDocs||[]).indexOf(x)>=0?" checked":"")+d+'>'+esc(x)+'</label>'}).join("")+'</div></fieldset>'+
+    '<label for="o_memo">메모<textarea id="o_memo"'+d+' placeholder="예: 성적서 영문본 요청, 오전 납품">'+esc(e.memo)+'</textarea></label>'+
+    '<fieldset><legend>서류함 (발주서 원본 등)</legend>'+(isNew?'<div class="mut">저장하면 발주서·요청서 파일을 올릴 수 있습니다.</div>':'<div id="o_docs"></div>')+'</fieldset>'+
+    '<div class="actions"><div>'+(!isNew&&canWrite?'<button class="btn danger" id="oDel" type="button">삭제</button>':'')+'</div><div class="row">'+
+      (!isNew&&canWrite&&ship?(e.shipped?'<button class="btn" id="oUnship" type="button">출고 취소</button>':'<button class="btn" id="oShip" type="button">출고 처리 (재고 차감)</button>'):'')+
+      '<button class="btn" id="oCancel" type="button">취소</button>'+(canWrite?'<button class="btn primary" id="oSave" type="button">저장</button>':'')+'</div></div></div>';
+  if(ship)oLines();
+  if(!isNew)mountDocs($("o_docs"),{get:function(){return O.editing},id:O.sel,col:"orders",types:DOC_ORD});
+  $("oX").onclick=$("oCancel").onclick=oClose;
+  $("o_type").onchange=function(){oPull();oEditor()};
+  if($("oAddL"))$("oAddL").onclick=function(){oPull();O.editing.lines.push(oBlankLine());oLines()};
+  if($("oSave"))$("oSave").onclick=function(){oSave(false)};
+  if($("oShip"))$("oShip").onclick=function(){oSave(true)};
+  if($("oUnship"))$("oUnship").onclick=oUnship;
+  if($("oDel"))$("oDel").onclick=function(){var b=$("oDel");if(b.getAttribute("data-arm")!=="1"){b.setAttribute("data-arm","1");b.textContent="한 번 더 누르면 삭제";return}oDelete()};
+}
+function oLines(){
+  var h=$("o_lines");if(!h)return;h.textContent="";var e=O.editing,lock=e.shipped||!canWrite;
+  e.lines.forEach(function(l,idx){
+    var r=document.createElement("div");r.className="ol";var dis=lock?" disabled":"";
+    r.innerHTML='<input class="lm" list="dl_mat" placeholder="원료명" aria-label="원료명"'+dis+'><div><select class="ll" aria-label="출고 LOT"'+dis+'>'+lotOptions(l.material,l.lotId)+'</select><div class="rem"></div></div><input class="lq" type="number" step="any" min="0" placeholder="수량" aria-label="수량"'+dis+'><input class="lu" placeholder="kg" aria-label="단위"'+dis+'><input class="lp" type="number" step="any" min="0" placeholder="'+(e.type==="발주"?"단가":"")+'" aria-label="단가"'+dis+(e.type==="발주"?"":" hidden")+'>'+(lock?'<span></span>':'<button class="btn sm" type="button">삭제</button>');
+    r.querySelector(".lm").value=l.material||"";r.querySelector(".lq").value=l.qty||"";r.querySelector(".lu").value=l.unit||"kg";r.querySelector(".lp").value=l.price||"";
+    function rem(){var lot=S.lots.filter(function(x){return x.id===r.querySelector(".ll").value})[0];r.querySelector(".rem").textContent=lot?"현재 잔량 "+fmtQ(lotRemain(lot))+(lot.unit||"kg")+(lot.expDate?" · 유통기한 "+lot.expDate:""):""}
+    rem();
+    r.querySelector(".lm").addEventListener("change",function(){oPull();var x=O.editing.lines[idx];x.lotId="";var c=S.lots.filter(function(z){return z.material===x.material&&lotRemain(z)>0}).sort(function(a,b){return String(a.expDate||"9").localeCompare(String(b.expDate||"9"))});if(c.length){x.lotId=c[0].id;x.unit=c[0].unit||x.unit}oLines()});
+    r.querySelector(".ll").addEventListener("change",function(){var lot=S.lots.filter(function(x){return x.id===r.querySelector(".ll").value})[0];if(lot&&lot.unit)r.querySelector(".lu").value=lot.unit;rem();oPull();oLotDocs()});
+    var b=r.querySelector("button");if(b)b.onclick=function(){oPull();O.editing.lines.splice(idx,1);if(!O.editing.lines.length)O.editing.lines.push(oBlankLine());oLines()};
+    h.appendChild(r);
+  });
+  oLotDocs();
+}
+function oLotDocs(){
+  var box=$("o_lotdocs");if(!box)return;box.textContent="";
+  var ids={};O.editing.lines.forEach(function(l){if(l.lotId)ids[l.lotId]=1});
+  var lots=S.lots.filter(function(l){return ids[l.id]});if(!lots.length)return;
+  var t=document.createElement("div");t.className="mut";t.style.marginBottom="6px";t.textContent="출고 LOT 서류 (눌러서 열기, Outlook 메일 창으로 끌어다 첨부 가능)";box.appendChild(t);
+  lots.forEach(function(l){
+    var row=document.createElement("div");row.className="doc";var left=document.createElement("div");
+    var b=document.createElement("b");b.textContent=(l.lotNo||"(LOT 미기재)")+" · "+(l.material||"")+"  ";left.appendChild(b);
+    if(!(l.docs||[]).length){var s=document.createElement("span");s.className="mut";s.textContent="등록된 LOT 서류가 없습니다 (⑥ 재고관리에서 등록)";left.appendChild(s)}
+    (l.docs||[]).forEach(function(d){var p=document.createElement("span");p.className="pill p-info";p.textContent=d.type||"기타";left.appendChild(p);
+      var a=document.createElement("a");a.textContent=" "+d.name+"  ";if(/^\/_blob\//.test(d.url||"")){a.href=d.url;a.target="_blank";a.rel="noopener";makeDraggable(a,d)}left.appendChild(a)});
+    row.appendChild(left);box.appendChild(row);
+  });
+}
+async function oSave(doShip){
+  oPull();var e=O.editing;
+  if(!String(e.customer||"").trim()){toast("거래처를 입력해 주세요");$("o_customer").focus();return}
+  if(!e.dueDate&&!doShip){toast("납품·회신 요청일을 넣으면 캘린더에 표시됩니다")}
+  e.lines=(e.lines||[]).filter(function(l){return String(l.material||"").trim()||n(l.qty)});
+  if(doShip){
+    if(!e.lines.length){toast("출고할 품목을 입력해 주세요");return}
+    for(var i=0;i<e.lines.length;i++){var l=e.lines[i],lot=S.lots.filter(function(x){return x.id===l.lotId})[0];
+      if(!lot){toast((l.material||"품목")+"의 출고 LOT를 골라 주세요");return}
+      if(!(n(l.qty)>0)){toast((l.material||"품목")+"의 수량을 입력해 주세요");return}
+      var need=e.lines.filter(function(z){return z.lotId===l.lotId}).reduce(function(s,z){return s+n(z.qty)},0);
+      if(need>lotRemain(lot)+1e-9){toast("LOT "+(lot.lotNo||"")+" 잔량("+fmtQ(lotRemain(lot))+(lot.unit||"kg")+")보다 많이 출고할 수 없습니다");return}}
+    e.shipped=true;e.shippedDate=today();e.status="출고완료";
+  }
+  if(!e.lines.length)e.lines=[];
+  var btn=$(doShip?"oShip":"oSave");if(btn)btn.disabled=true;
+  try{
+    var data=clone(e);delete data.id;if(!data.createdAt)data.createdAt=today();data.updatedAt=today();
+    var ref=O.sel==="new"?cols.orders.doc():cols.orders.doc(O.sel);
+    await ref.set(data);toast(doShip?"출고 처리했습니다. 재고에서 차감되었습니다":"저장했습니다");
+    O.sel=ref.id;O.editing=Object.assign({id:ref.id},data);if(!O.editing.lines.length)O.editing.lines=[oBlankLine()];oEditor();
+  }catch(err){if(btn)btn.disabled=false;if(doShip){e.shipped=false;e.status="준비중"}toast("저장하지 못했습니다. 권한을 확인해 주세요")}
+}
+async function oUnship(){
+  oPull();var e=O.editing;e.shipped=false;e.shippedDate="";e.status="준비중";
+  try{var data=clone(e);delete data.id;data.updatedAt=today();await cols.orders.doc(O.sel).set(data);toast("출고를 취소했습니다. 재고가 되돌아갔습니다");O.editing=Object.assign({id:O.sel},data);oEditor()}
+  catch(err){toast("출고를 취소하지 못했습니다")}
+}
+async function oDelete(){
+  if(O.editing&&O.editing.shipped){toast("출고 처리된 건은 먼저 “출고 취소”를 한 뒤 삭제하세요");return}
+  try{await cols.orders.doc(O.sel).delete();toast("삭제했습니다");oClose()}catch(e){toast("삭제하지 못했습니다")}
+}
+function oXls(){
+  var aoa=[["유형","거래처","담당자","접수일","납품·회신 요청일","납품장소","상태","내용","출고 LOT","요청·동봉 서류","메모","출고일"]];
+  oFiltered().forEach(function(o){aoa.push([o.type,o.customer,o.contact,o.receivedDate,o.dueDate,o.place,o.status,oSummary(o),(o.lines||[]).map(function(l){var lot=S.lots.filter(function(x){return x.id===l.lotId})[0];return lot?lot.lotNo:""}).filter(Boolean).join(", "),(o.reqDocs||[]).join(", "),o.memo,o.shippedDate||""])});
+  saveTable("국내주문요청_"+today(),aoa);
+}
+
+/* ---------- ⑥ 재고관리 (LOT 단위 입고 · 출고 · 잔량 · 서류) ---------- */
+function lotOuts(l){
+  var out=[];
+  S.orders.forEach(function(o){if(!o.shipped)return;(o.lines||[]).forEach(function(x){if(x.lotId===l.id&&n(x.qty))out.push({date:o.shippedDate||"",who:o.customer||"",type:o.type,qty:n(x.qty),orderId:o.id})})});
+  return out;
+}
+function lotAdj(l){return (l.adjust||[]).reduce(function(s,a){return s+n(a.qty)},0)}
+function lotRemain(l){return n(l.inQty)-lotOuts(l).reduce(function(s,x){return s+x.qty},0)+lotAdj(l)}
+function daysTo(d){if(!d)return null;var a=new Date(d+"T00:00:00"),b=new Date(today()+"T00:00:00");return Math.round((a-b)/864e5)}
+function expPill(d){var k=daysTo(d);if(k==null)return '<span class="mut">-</span>';return '<span class="num">'+esc(d)+'</span>'+(k<0?' <span class="pill p-bad">지남</span>':k<=90?' <span class="pill p-warn">'+k+'일</span>':'')}
+function kFiltered(){
+  var q=$("k_q").value.trim().toLowerCase(),fz=$("k_fz").value;
+  return S.lots.filter(function(l){
+    var r=lotRemain(l),k=daysTo(l.expDate);
+    if(fz==="has"&&!(r>1e-9))return false;if(fz==="zero"&&r>1e-9)return false;if(fz==="exp"&&!(k!=null&&k<=90&&r>1e-9))return false;
+    if(K.view==="lot"&&K.mat&&l.material!==K.mat)return false;
+    return !q||[l.material,l.lotNo,l.supplier,l.maker,l.location].join(" ").toLowerCase().indexOf(q)>=0;
+  });
+}
+function kStats(){
+  var s=$("k_stats");s.textContent="";var live=S.lots.filter(function(l){return lotRemain(l)>1e-9});
+  var mats={};live.forEach(function(l){mats[l.material]=1});
+  var exp=live.filter(function(l){var k=daysTo(l.expDate);return k!=null&&k<=90}).length;
+  var m30=new Date(Date.now()-30*864e5);var c=ymdOf(m30),outs=0;S.orders.forEach(function(o){if(o.shipped&&(o.shippedDate||"")>=c)outs++});
+  [["재고 있는 원료",Object.keys(mats).length+"종"],["재고 있는 LOT",live.length+"개"],["유통기한 90일 이내",exp+"개 LOT"],["최근 30일 출고",outs+"건"]].forEach(function(r){
+    var d=document.createElement("div");d.className="stat";d.innerHTML='<div class="k">'+esc(r[0])+'</div><div class="v">'+esc(r[1])+'</div>';s.appendChild(d)});
+}
+function kRender(){
+  kStats();
+  Array.prototype.forEach.call(document.querySelectorAll("#k_view .stab"),function(b){b.setAttribute("aria-selected",b.getAttribute("data-v")===K.view?"true":"false")});
+  var box=$("k_list");
+  if(!S.lots.length){emptyBox(box,"등록된 재고가 없습니다","“+ 입고(LOT) 등록”으로 LOT별 입고 수량과 COA 같은 서류를 등록하세요. ④ 수입진행 발주건에서 “재고 입고 등록”을 눌러도 됩니다.");return}
+  var rows=kFiltered();
+  if(K.view==="mat"){
+    var g={};rows.forEach(function(l){var k=l.material||"(원료명 없음)",x=g[k]=g[k]||{m:k,lots:0,inq:0,out:0,rem:0,exp:"",unit:l.unit||"kg"};x.lots++;x.inq+=n(l.inQty);var o=lotOuts(l).reduce(function(s,y){return s+y.qty},0)-lotAdj(l);x.out+=o;var r=lotRemain(l);x.rem+=r;if(r>1e-9&&l.expDate&&(!x.exp||l.expDate<x.exp))x.exp=l.expDate});
+    var arr=Object.keys(g).map(function(k){return g[k]}).sort(function(a,b){return a.m.localeCompare(b.m)});
+    if(!arr.length){emptyBox(box,"조건에 맞는 재고가 없습니다","필터를 바꿔 보세요.");return}
+    drawTable(box,["원료명","LOT 수","총 입고","총 출고·조정","현재 재고","가장 빠른 유통기한"],arr.map(function(x){
+      var pct=x.inq>0?Math.max(0,Math.min(100,x.rem/x.inq*100)):0;
+      return{id:x.m,cells:['<b>'+esc(x.m)+'</b>','<span class="num">'+x.lots+'</span>','<span class="num">'+fmtQ(x.inq)+' '+esc(x.unit)+'</span>','<span class="num">'+fmtQ(x.out)+' '+esc(x.unit)+'</span>','<span class="num"><b>'+fmtQ(x.rem)+' '+esc(x.unit)+'</b></span><div class="bar-in"><span style="width:'+pct.toFixed(0)+'%"></span></div>',expPill(x.exp)]};
+    }),function(id){K.view="lot";K.mat=id;kRender()},null,760);
+  }else{
+    rows.sort(function(a,b){return String(a.material).localeCompare(String(b.material))||String(a.expDate||"9").localeCompare(String(b.expDate||"9"))});
+    if(K.mat){var f=document.createElement("div");}
+    if(!rows.length){emptyBox(box,"조건에 맞는 LOT가 없습니다","필터를 바꿔 보세요.");return}
+    drawTable(box,["LOT 번호","원료명","공급사","입고일","입고량","출고·조정","잔량","유통기한","서류"],rows.map(function(l){
+      var r=lotRemain(l),u=l.unit||"kg";
+      return{id:l.id,cells:['<span class="po">'+esc(l.lotNo||"(미기재)")+'</span>','<b>'+esc(l.material)+'</b>',esc(l.supplier),'<span class="num">'+esc(l.inDate||"")+'</span>','<span class="num">'+fmtQ(n(l.inQty))+' '+esc(u)+'</span>','<span class="num">'+fmtQ(n(l.inQty)-r)+' '+esc(u)+'</span>','<span class="num"><b>'+fmtQ(r)+' '+esc(u)+'</b></span>',expPill(l.expDate),'<span class="num">'+((l.docs||[]).length)+'개</span>']};
+    }),kOpen,K.sel,960);
+    if(K.mat){var m=document.createElement("div");m.className="row";m.style.padding="10px 12px";m.innerHTML='<span class="mut">'+esc(K.mat)+' LOT만 보는 중</span><button class="btn sm" type="button">전체 LOT 보기</button>';m.querySelector("button").onclick=function(){K.mat="";kRender()};$("k_list").insertBefore(m,$("k_list").firstChild)}
+  }
+}
+function kOpen(id,pre){
+  var it=id==="new"?Object.assign({unit:"kg",inDate:today(),docs:[],adjust:[]},pre||{}):S.lots.filter(function(x){return x.id===id})[0];
+  if(!it)return;K.sel=id;K.editing=clone(it);if(!K.editing.adjust)K.editing.adjust=[];kEditor();
+  var g=$("k_dlg");if(!g.open){if(g.showModal)g.showModal();else g.setAttribute("open","")}
+}
+function kClose(){var g=$("k_dlg");if(g.open){try{g.close()}catch(e){g.removeAttribute("open")}}K.sel=null;K.editing=null}
+var KF=["material","lotNo","supplier","maker","inDate","inQty","unit","mfgDate","expDate","location","importId","memo"];
+function kPull(){
+  if(!$("k_material"))return;var e=K.editing;KF.forEach(function(k){e[k]=$("k_"+k).value});
+  e.adjust=Array.prototype.map.call(document.querySelectorAll("#k_adj .pay"),function(r){return{date:r.querySelector(".ad").value,qty:r.querySelector(".aq").value,reason:r.querySelector(".ar").value}});
+}
+function kEditor(){
+  var host=$("k_host"),e=K.editing;if(!e){host.textContent="";return}
+  var isNew=K.sel==="new",d=canWrite?"":" disabled",u=e.unit||"kg";
+  var pos=S.imports.filter(isOrder).map(function(i){return [i.id,(i.po||"(번호 없음)")+" · "+(i.material||"")+" · "+(i.supplier||"")]});
+  var outs=isNew?[]:lotOuts(e),rem=isNew?n(e.inQty):lotRemain(e);
+  host.innerHTML='<div class="dlg-head"><h2>'+(isNew?"새 입고(LOT) 등록":"LOT "+esc(e.lotNo||"")+' <span class="mut">'+esc(e.material||"")+'</span>')+'</h2><button class="btn" id="kX" type="button">닫기 ✕</button></div><div class="dlg-body">'+
+    (isNew?'':'<div class="stats"><div class="stat"><div class="k">입고량</div><div class="v">'+fmtQ(n(e.inQty))+' '+esc(u)+'</div></div><div class="stat"><div class="k">출고·조정</div><div class="v">'+fmtQ(n(e.inQty)-rem)+' '+esc(u)+'</div></div><div class="stat"><div class="k">현재 잔량</div><div class="v">'+fmtQ(rem)+' '+esc(u)+'</div></div></div>')+
+    '<fieldset><legend>LOT 정보</legend><div class="grid">'+fld("k_material","원료명",e.material,"text",'list="dl_mat"')+fld("k_lotNo","LOT 번호",e.lotNo)+fld("k_supplier","공급사(수출사)",e.supplier)+fld("k_maker","제조사",e.maker)+fld("k_inDate","입고일",e.inDate,"date")+fld("k_inQty","입고 수량",e.inQty,"number",'step="any" min="0"')+fld("k_unit","단위",u)+fld("k_mfgDate","제조일",e.mfgDate,"date")+fld("k_expDate","유통기한",e.expDate,"date")+fld("k_location","보관 위치",e.location,"text",'placeholder="예: 본사 창고 B-2, 냉장"')+
+      '<label for="k_importId">연결된 수입 P.O<select id="k_importId"'+d+'><option value="">없음</option>'+pos.map(function(p){return '<option value="'+esc(p[0])+'"'+(p[0]===e.importId?" selected":"")+'>'+esc(p[1])+'</option>'}).join("")+'</select></label>'+
+      '<label class="wide" for="k_memo">메모<textarea id="k_memo"'+d+'>'+esc(e.memo)+'</textarea></label></div></fieldset>'+
+    (isNew?'':'<fieldset><legend>출고 이력 (⑤ 국내 주문·요청에서 출고 처리한 건)</legend>'+(outs.length?'<table class="mini"><thead><tr><th>출고일</th><th>거래처</th><th>유형</th><th>수량</th></tr></thead><tbody>'+outs.sort(function(a,b){return a.date<b.date?1:-1}).map(function(x){return '<tr data-oid="'+esc(x.orderId)+'" style="cursor:pointer"><td>'+esc(x.date)+'</td><td>'+esc(x.who)+'</td><td>'+esc(x.type)+'</td><td class="num">'+fmtQ(x.qty)+' '+esc(u)+'</td></tr>'}).join("")+'</tbody></table>':'<div class="mut">아직 출고된 내역이 없습니다.</div>')+'</fieldset>')+
+    '<fieldset><legend>재고 조정 (폐기 · 자체 사용 · 실사 차이 등)</legend><div id="k_adj"></div>'+(canWrite?'<button class="btn" id="kAddA" type="button">+ 조정 추가</button>':'')+'<div class="mut" style="margin-top:6px">줄이면 음수(예: -2), 늘리면 양수로 적습니다.</div></fieldset>'+
+    '<fieldset><legend>LOT 서류함 (COA · MSDS · 시험성적서 등)</legend>'+(isNew?'<div class="mut">저장하면 이 LOT의 서류를 올릴 수 있습니다. 올린 서류는 ⑤ 주문 화면에서도 바로 내려받을 수 있습니다.</div>':'<div id="k_docs"></div>')+'</fieldset>'+
+    '<div class="actions"><div>'+(!isNew&&canWrite?'<button class="btn danger" id="kDel" type="button">삭제</button>':'')+'</div><div class="row"><button class="btn" id="kCancel" type="button">취소</button>'+(canWrite?'<button class="btn primary" id="kSave" type="button">저장</button>':'')+'</div></div></div>';
+  kAdj();
+  if(!isNew)mountDocs($("k_docs"),{get:function(){return K.editing},id:K.sel,col:"lots",types:DOC_LOT});
+  $("kX").onclick=$("kCancel").onclick=kClose;
+  if($("kAddA"))$("kAddA").onclick=function(){kPull();K.editing.adjust.push({date:today(),qty:"",reason:""});kAdj()};
+  if($("kSave"))$("kSave").onclick=kSave;
+  if($("kDel"))$("kDel").onclick=function(){var b=$("kDel");if(b.getAttribute("data-arm")!=="1"){b.setAttribute("data-arm","1");b.textContent="한 번 더 누르면 삭제";return}kDelete()};
+  Array.prototype.forEach.call(host.querySelectorAll("tr[data-oid]"),function(tr){tr.onclick=function(){var id=tr.getAttribute("data-oid");kClose();showTab("orders");oOpen(id)}});
+}
+function kAdj(){
+  var h=$("k_adj");if(!h)return;h.textContent="";
+  K.editing.adjust.forEach(function(a,idx){
+    var r=document.createElement("div");r.className="pay";var d=canWrite?"":" disabled";
+    r.innerHTML='<input class="ad" type="date" aria-label="조정일"'+d+'><input class="aq" type="number" step="any" placeholder="수량 (예: -2)" aria-label="조정 수량"'+d+'><input class="ar" placeholder="사유 (폐기, 자체 사용 등)" aria-label="사유"'+d+'>'+(canWrite?'<button class="btn sm" type="button">삭제</button>':'');
+    r.querySelector(".ad").value=a.date||"";r.querySelector(".aq").value=a.qty||"";r.querySelector(".ar").value=a.reason||"";
+    var b=r.querySelector("button");if(b)b.onclick=function(){kPull();K.editing.adjust.splice(idx,1);kAdj()};
+    h.appendChild(r);
+  });
+}
+async function kSave(){
+  kPull();var e=K.editing;
+  if(!String(e.material||"").trim()){toast("원료명을 입력해 주세요");$("k_material").focus();return}
+  if(!(n(e.inQty)>0)){toast("입고 수량을 입력해 주세요");$("k_inQty").focus();return}
+  e.adjust=e.adjust.filter(function(a){return n(a.qty)||String(a.reason||"").trim()});
+  if(K.sel!=="new"){var out=lotOuts(e).reduce(function(s,x){return s+x.qty},0);if(n(e.inQty)+lotAdj(e)<out-1e-9){toast("이미 출고된 수량("+fmtQ(out)+")보다 입고량을 작게 할 수 없습니다");return}}
+  var btn=$("kSave");btn.disabled=true;
+  try{
+    var data=clone(e);delete data.id;if(!data.createdAt)data.createdAt=today();data.updatedAt=today();
+    var ref=K.sel==="new"?cols.lots.doc():cols.lots.doc(K.sel);
+    await ref.set(data);toast("저장했습니다");
+    K.sel=ref.id;K.editing=Object.assign({id:ref.id},data);kEditor();
+  }catch(err){btn.disabled=false;toast("저장하지 못했습니다. 권한을 확인해 주세요")}
+}
+async function kDelete(){
+  if(lotOuts(K.editing).length){toast("출고 이력이 있는 LOT는 삭제할 수 없습니다. 잔량을 조정으로 0으로 맞춰 주세요");return}
+  try{await cols.lots.doc(K.sel).delete();toast("삭제했습니다");kClose()}catch(e){toast("삭제하지 못했습니다")}
+}
+function kXls(){
+  var aoa=[["원료명","LOT 번호","공급사","제조사","입고일","입고량","출고·조정","잔량","단위","제조일","유통기한","보관위치","서류수"]];
+  S.lots.slice().sort(function(a,b){return String(a.material).localeCompare(String(b.material))}).forEach(function(l){var r=lotRemain(l);aoa.push([l.material,l.lotNo,l.supplier,l.maker,l.inDate,n(l.inQty),n(l.inQty)-r,r,l.unit||"kg",l.mfgDate,l.expDate,l.location,(l.docs||[]).length])});
+  saveTable("재고현황_"+today(),aoa);
+}
+// 수입 발주건 → 재고 입고 등록 (서류 중 COA·MSDS·시험성적서·수입신고필증·한글라벨은 함께 복사)
+function pToStock(){
+  pPull();var i=P.editing,keep=["COA","MSDS","시험성적서","C/O(원산지증명서)","수입신고필증","수입신고확인증","한글라벨"];
+  var pre={material:i.material||"",supplier:i.supplier||"",inQty:i.qty||"",unit:i.qunit||"kg",importId:P.sel,docs:(i.docs||[]).filter(function(d){return keep.indexOf(d.type)>=0}).map(function(d){return clone(d)})};
+  showTab("stock");kOpen("new",pre);
+}
+(function(){
+  $("o_fs").innerHTML='<option value="">상태 전체</option>'+O_STATUSES.map(function(s){return '<option>'+esc(s)+'</option>'}).join("");
+  var t=null;$("o_q").addEventListener("input",function(){clearTimeout(t);t=setTimeout(oRender,150)});
+  ["o_ft","o_fs"].forEach(function(i){$(i).addEventListener("change",oRender)});
+  Array.prototype.forEach.call(document.querySelectorAll("#o_view .stab"),function(b){b.onclick=function(){O.view=b.getAttribute("data-v");oRender()}});
+  $("o_new").onclick=function(){if(!canWrite){toast("등록 권한이 없습니다");return}oOpen("new")};
+  $("o_xls").onclick=oXls;
+  var g=$("o_dlg");g.addEventListener("click",function(e){if(e.target===g)oClose()});g.addEventListener("close",function(){O.sel=null;O.editing=null});
+  var t2=null;$("k_q").addEventListener("input",function(){clearTimeout(t2);t2=setTimeout(kRender,150)});
+  $("k_fz").addEventListener("change",kRender);
+  Array.prototype.forEach.call(document.querySelectorAll("#k_view .stab"),function(b){b.onclick=function(){K.view=b.getAttribute("data-v");if(K.view==="mat")K.mat="";kRender()}});
+  $("k_new").onclick=function(){if(!canWrite){toast("등록 권한이 없습니다");return}kOpen("new")};
+  $("k_xls").onclick=kXls;
+  var g2=$("k_dlg");g2.addEventListener("click",function(e){if(e.target===g2)kClose()});g2.addEventListener("close",function(){K.sel=null;K.editing=null});
 })();
 
 /* ---------- ② 원료 리스트 ---------- */
@@ -973,6 +1295,8 @@ function subFood(){
 
 /* ---------- ① 식약처 수입신고 (GitHub Actions가 매일 갱신하는 data/ 폴더) ---------- */
 // 행: [id, 구분(0 건기식/1 첨가물), 처리일자, 수입업체, 제품명, 제품명영문, 품목, 제조업소, 수출국, 제조국, HS6, 라벨유무]
+var IS_GH=/\.github\.io$/.test(location.hostname);
+var GH_URL="https://seoungjoonh-lgtm.github.io/sekwang-test/";
 var DATA_BASE=/\.github\.io$/.test(location.hostname)?"data/":"https://seoungjoonh-lgtm.github.io/sekwang-test/data/";
 var SE_NM=["건강기능식품","식품첨가물"];
 var FD={rows:null,loading:false,idx:null,trade:null,sel:null,limit:300,sub:"mfds",labels:{}};
@@ -984,6 +1308,11 @@ function sSub(s){
   if(s==="mfds")fLoad();else{subFood();sRender()}
 }
 async function fLoad(){
+  if(!IS_GH){
+    $("f_stats").textContent="";Array.prototype.forEach.call(document.querySelectorAll("#s_mfds .bar, #f_legend, #f_note"),function(e){e.hidden=true});
+    $("f_list").innerHTML='<div class="empty"><b>매일 자동 갱신되는 식약처 수입신고 검색은 별도 페이지에서 열립니다</b><div style="margin:10px 0 14px">건강기능식품·식품첨가물 수입신고, 예상수입가(확정·추정·평균), 한글라벨을 매일 아침 6시에 새로 받아 보여줍니다. 이 화면(사내용)은 보안상 외부 데이터를 직접 불러올 수 없어 링크로 연결합니다.</div><a class="btn primary" href="'+GH_URL+'" target="_blank" rel="noopener">수입신고 검색 페이지 열기 ↗</a><div class="mut" style="margin-top:10px">'+esc(GH_URL)+'</div></div>';
+    return;
+  }
   if(FD.rows){fRender();return}
   if(FD.loading)return;FD.loading=true;
   emptyBox($("f_list"),"수입신고 데이터를 불러오는 중입니다","처음 열 때 몇 초 걸릴 수 있습니다.");
@@ -1224,11 +1553,13 @@ async function fPick(id){
 function showTab(t){
   tab=t;
   Array.prototype.forEach.call(document.querySelectorAll("#tabs .tab"),function(b){b.setAttribute("aria-selected",b.getAttribute("data-tab")===t?"true":"false")});
-  ["search","materials","quotes","progress"].forEach(function(k){$("sec-"+k).hidden=k!==t});
+  ["search","materials","quotes","progress","orders","stock"].forEach(function(k){$("sec-"+k).hidden=k!==t});
   if(t==="search")sSub(FD.sub);
   if(t==="materials")mList();
   if(t==="quotes"){qSub(Q.sub);if(Q.sub==="compose")qCompose()}
   if(t==="progress")pSub(P.sub||"order");
+  if(t==="orders")oRender();
+  if(t==="stock")kRender();
   try{if(location.hash!=="#"+t)location.hash=t}catch(e){}
 }
 Array.prototype.forEach.call(document.querySelectorAll("#tabs .tab"),function(b){b.onclick=function(){showTab(b.getAttribute("data-tab"))}});
@@ -1245,7 +1576,7 @@ $("s_q").addEventListener("input",sDebounce);$("s_imp").addEventListener("input"
 $("s_upBtn").onclick=sUploadPanel;
 window.addEventListener("hashchange",function(){var h=location.hash.replace("#","");if(["search","materials","quotes","progress"].indexOf(h)>=0&&h!==tab)showTab(h)});
 var h0=(location.hash||"").replace("#","");
-showTab(["search","materials","quotes","progress"].indexOf(h0)>=0?h0:"progress");
+showTab(IS_GH?"search":(["search","materials","quotes","progress","orders","stock"].indexOf(h0)>=0?h0:"progress"));
 
 (async function(){
   var timer=setTimeout(function(){$("loadnote").hidden=false},10000);
@@ -1253,10 +1584,10 @@ showTab(["search","materials","quotes","progress"].indexOf(h0)>=0?h0:"progress")
   try{
     db=await c.use("db");assets=await c.use("assets");downloads=await c.use("downloads");userCap=await c.use("user");try{sampleCap=await c.use("sample")}catch(e){sampleCap=null}
     if(userCap&&userCap.can){try{if((await userCap.can("data.write"))===false)canWrite=false}catch(e){}}
-    if(!canWrite){$("rolenote").hidden=false;$("p_new").disabled=true;$("r_new").disabled=true;$("m_new").disabled=true;$("s_upBtn").disabled=true}
-    if(!downloads){$("p_xls").hidden=true;$("m_xls").hidden=true;$("r_xls").hidden=true}
+    if(!canWrite){$("rolenote").hidden=false;$("p_new").disabled=true;$("r_new").disabled=true;$("o_new").disabled=true;$("k_new").disabled=true;$("m_new").disabled=true;$("s_upBtn").disabled=true}
+    if(!downloads){$("p_xls").hidden=true;$("m_xls").hidden=true;$("r_xls").hidden=true;$("o_xls").hidden=true;$("k_xls").hidden=true}
     if(!db){clearTimeout(timer);$("loadnote").textContent="저장소에 연결할 수 없습니다. 로그인 상태를 확인해 주세요.";$("loadnote").hidden=false;return}
-    ["imports","materials","customers","quotes","importdata"].forEach(function(k){cols[k]=db.collection(k)});
+    ["imports","materials","customers","quotes","importdata","orders","lots"].forEach(function(k){cols[k]=db.collection(k)});
     function watch(name,key,after){
       cols[name].onSnapshot(function(snap){
         if(!snap.metadata.fromCache){clearTimeout(timer);$("loadnote").hidden=true}
@@ -1268,6 +1599,14 @@ showTab(["search","materials","quotes","progress"].indexOf(h0)>=0?h0:"progress")
       if(R.sel&&R.sel!=="new"&&!S.imports.some(function(x){return x.id===R.sel})){R.editing=null;R.sel=null;rEditor()}
       if(tab==="progress"){if(P.sub==="review")rList();else pList()}
     });
+    watch("orders","orders",function(){
+      if(O.sel&&O.sel!=="new"&&!S.orders.some(function(x){return x.id===O.sel}))oClose();
+      if(tab==="orders")oRender();if(tab==="stock")kRender();
+    });
+    watch("lots","lots",function(){
+      if(K.sel&&K.sel!=="new"&&!S.lots.some(function(x){return x.id===K.sel}))kClose();
+      if(tab==="stock")kRender();if(tab==="orders")oRender();
+    });
     watch("materials","materials",function(){
       if(M.sel&&M.sel!=="new"&&!S.materials.some(function(x){return x.id===M.sel})){M.editing=null;M.sel=null;mEditor()}
       fillDatalists();if(tab==="materials")mList();
@@ -1278,4 +1617,11 @@ showTab(["search","materials","quotes","progress"].indexOf(h0)>=0?h0:"progress")
     if(tab==="search")subFood();
   }catch(e){clearTimeout(timer);$("loadnote").hidden=false}
 })();
+/* 공개 GitHub 페이지: 사내 데이터 탭은 숨기고 수입신고 검색만 */
+if(IS_GH){(function(){
+  Array.prototype.forEach.call(document.querySelectorAll("#tabs .tab"),function(b){if(b.getAttribute("data-tab")!=="search")b.hidden=true});
+  var sb=document.querySelector('#s_sub [data-sub="file"]');if(sb)sb.hidden=true;
+  var ln=$("loadnote");if(ln){ln.hidden=true;ln.style.display="none"}
+  var h=document.querySelector("header .sub");if(h)h.textContent="식약처 수입신고(건강기능식품·식품첨가물)와 예상수입가를 매일 아침 자동으로 갱신합니다. 원료·견적·수입진행·주문·재고 관리는 사내용 Claude 앱에서 사용합니다.";
+})()}
 })();

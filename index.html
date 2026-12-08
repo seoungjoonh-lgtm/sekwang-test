@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>원료 수입관리</title>
+<meta name="claude:search" content="원료 수입과 국내 판매를 관리하는 사내 업무 화면입니다. 원료 리스트, 견적서·거래처, 수입 발주와 검토건, 국내 거래처의 발주·샘플·서류요청을 월별 캘린더로 보고, LOT별 재고 입고·출고·잔량과 COA 같은 서류를 관리합니다. 탭으로 나뉜 장부형 표와 상세 창으로 구성된 ERP 스타일 도구입니다.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+KR:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,7 +13,7 @@
   <header>
     <div>
       <h1>원료 수입관리</h1>
-      <div class="sub">수입식품 조회, 원료 리스트, 견적서·거래처, 수입진행을 한곳에서 관리합니다.</div>
+      <div class="sub">수입식품 조회, 원료 리스트, 견적서·거래처, 수입진행, 국내 주문·요청, 재고를 한곳에서 관리합니다.</div>
     </div>
   </header>
   <nav class="tabs" id="tabs" role="tablist">
@@ -20,6 +21,8 @@
     <button class="tab" role="tab" data-tab="materials" type="button">② 원료 리스트</button>
     <button class="tab" role="tab" data-tab="quotes" type="button">③ 견적서·거래처</button>
     <button class="tab" role="tab" data-tab="progress" type="button">④ 수입진행 및 검토건</button>
+    <button class="tab" role="tab" data-tab="orders" type="button">⑤ 국내 주문·요청</button>
+    <button class="tab" role="tab" data-tab="stock" type="button">⑥ 재고관리</button>
   </nav>
   <div id="loadnote" class="note" hidden>데이터에 아직 연결되지 않았습니다. 잠시 후에도 같으면 새로고침해 주세요.</div>
   <div id="rolenote" class="note" hidden>보기 전용 권한입니다. 등록과 수정은 편집 권한이 있는 사람만 할 수 있습니다.</div>
@@ -113,6 +116,36 @@
       <div class="panel tablebox" id="r_list"></div>
       <div id="r_host"></div>
     </div>
+  </section>
+
+  <!-- ⑤ 국내 주문·요청 -->
+  <section class="sec" id="sec-orders" hidden>
+    <div class="stats" id="o_stats"></div>
+    <div class="bar">
+      <div class="subtabs" id="o_view"><button class="stab" data-v="cal" type="button" aria-selected="true">월별 캘린더</button><button class="stab" data-v="list" type="button">목록</button></div>
+      <input type="search" id="o_q" placeholder="거래처, 원료명, 메모 검색" aria-label="주문·요청 검색">
+      <select id="o_ft" aria-label="유형"><option value="">유형 전체</option><option>발주</option><option>샘플요청</option><option>서류요청</option></select>
+      <select id="o_fs" aria-label="상태"></select>
+      <button class="btn" id="o_xls" type="button">엑셀 다운로드</button>
+      <button class="btn primary" id="o_new" type="button">+ 접수 등록</button>
+    </div>
+    <div id="o_cal" class="panel"></div>
+    <div id="o_list" class="panel tablebox" hidden></div>
+    <dialog id="o_dlg" class="dlg" aria-label="주문·요청 상세"><div id="o_host"></div></dialog>
+  </section>
+
+  <!-- ⑥ 재고관리 -->
+  <section class="sec" id="sec-stock" hidden>
+    <div class="stats" id="k_stats"></div>
+    <div class="bar">
+      <div class="subtabs" id="k_view"><button class="stab" data-v="mat" type="button" aria-selected="true">원료별 재고</button><button class="stab" data-v="lot" type="button">LOT별</button></div>
+      <input type="search" id="k_q" placeholder="원료명, LOT 번호, 공급사 검색" aria-label="재고 검색">
+      <select id="k_fz" aria-label="재고 필터"><option value="">전체</option><option value="has">재고 있음</option><option value="exp">유통기한 90일 이내</option><option value="zero">소진</option></select>
+      <button class="btn" id="k_xls" type="button">엑셀 다운로드</button>
+      <button class="btn primary" id="k_new" type="button">+ 입고(LOT) 등록</button>
+    </div>
+    <div id="k_list" class="panel tablebox"></div>
+    <dialog id="k_dlg" class="dlg" aria-label="LOT 상세"><div id="k_host"></div></dialog>
   </section>
 </div>
 <div id="toast" class="toast" hidden></div>
