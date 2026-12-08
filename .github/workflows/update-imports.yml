@@ -30,6 +30,11 @@ jobs:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           MONTHS: ${{ github.event.inputs.months || '2' }}
         run: node scripts/update-imports.js
+      - name: 수입식품정보마루 품목별 수입가 받기
+        continue-on-error: true
+        run: |
+          npm i xlsx@0.18.5 --no-save --no-package-lock --silent
+          node scripts/update-impfood.js
       - name: 바뀐 데이터 저장
         run: |
           git config user.name "github-actions[bot]"

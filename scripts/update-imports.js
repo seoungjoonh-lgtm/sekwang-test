@@ -129,7 +129,7 @@ async function fetchTrade(hs6, strt, end) {
     const ym0 = year.replace(".", "");
     const c = (agg.by[cn] = agg.by[cn] || { kg: 0, usd: 0, m: {} }); c.kg += kg; c.usd += usd;
     const cm = (c.m[ym0] = c.m[ym0] || [0, 0]); cm[0] += kg; cm[1] += usd;   // 국가별 월별 [kg, usd]
-    const h10 = hs.replace(/D/g, ""), hh = (agg.h10[h10] = agg.h10[h10] || { name: tag(it, "statKor"), by: {} });   // HSK 10단위 국가별 [kg, usd]
+    const h10 = hs.replace(/\D/g, ""), hh = (agg.h10[h10] = agg.h10[h10] || { name: tag(it, "statKor"), by: {} });   // HSK 10단위 국가별 [kg, usd]
     const hc = (hh.by[cn] = hh.by[cn] || [0, 0]); hc[0] += kg; hc[1] += usd;
     const ym = year.replace(".", ""), mo = (agg.months[ym] = agg.months[ym] || { kg: 0, usd: 0 }); mo.kg += kg; mo.usd += usd;
   }
