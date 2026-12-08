@@ -37,8 +37,10 @@
         <select id="f_se" aria-label="구분"><option value="">구분 전체</option><option value="0">건강기능식품</option><option value="1">식품첨가물</option></select>
         <select id="f_cn" aria-label="국가"><option value="">국가 전체</option></select>
         <select id="f_pd" aria-label="기간"><option value="1">최근 1개월</option><option value="3" selected>최근 3개월</option><option value="6">최근 6개월</option><option value="12">최근 12개월</option><option value="0">전체 기간</option></select>
+        <select id="f_cf" aria-label="단가 신뢰도"><option value="">단가 신뢰도 전체</option><option value="ok">확정만</option><option value="hi">추정·높음만</option><option value="avg">평균만</option></select>
         <button class="btn" id="f_xls" type="button">엑셀 다운로드</button>
       </div>
+      <div class="mut" id="f_legend">예상수입가 표시: <span class="pill p-ok">확정</span> 그 업체가 그 달 단독 수입해 통계 금액이 곧 그 업체 단가 · <span class="pill p-info">추정·높음</span> 같은 업체의 다른 달 확정값이거나 제조사가 한 곳뿐인 품목 · <span class="pill p-mut">평균</span> 여러 업체·제조사가 섞인 평균(≈는 관세청 HS 참고값). 배지에 마우스를 올리면 근거가 나옵니다.</div>
       <div class="panel tablebox" id="f_list"></div>
       <div class="mut" id="f_note"></div>
       <dialog id="f_dlg" class="dlg" aria-label="수입신고 상세"><div id="f_detail"></div></dialog>

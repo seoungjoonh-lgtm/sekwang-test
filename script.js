@@ -939,6 +939,17 @@ function fIdent(r){
   if(kg>0)return{usd:usd/kg,eur:fxEur(usd/kg),basis:"idOther",label:r[3]+" 의 다른 달 확인 단가 평균 ("+n+"개월)",kg:kg,total:usd};
   return null;
 }
+function fMakerN(r){var k=r[6]+"|"+r[8];FD.mk=FD.mk||{};if(FD.mk[k]==null){var m={};FD.rows.forEach(function(x){if(x[6]===r[6]&&x[8]===r[8]&&x[7])m[x[7]]=1});FD.mk[k]=Object.keys(m).length}return FD.mk[k]}
+// 단가 신뢰도: 확정 / 추정·높음 / 평균
+function fConf(p,r){
+  if(!p)return null;
+  if(p.basis==="id")return{lv:"ok",t:"확정",cls:"p-ok",why:"이 업체가 그 달 단독으로 수입해 통계 금액이 곧 이 업체 단가입니다."};
+  if(p.basis==="idOther")return{lv:"hi",t:"추정·높음",cls:"p-info",why:"이 업체의 다른 달 확정 단가 평균입니다. 같은 업체·같은 제품이라 신뢰도가 높습니다."};
+  if(p.basis==="idAvg")return{lv:"hi",t:"추정·높음",cls:"p-info",why:"금액이 비공개인 달을 몇 개 업체가 나눠 가진 역산 평균입니다."};
+  if(p.basis==="item"&&fMakerN(r)<=1)return{lv:"hi",t:"추정·높음",cls:"p-info",why:"이 품목을 이 나라에서 공급한 제조사가 한 곳뿐이라 평균이 곧 그 제품 시세에 가깝습니다."};
+  if(p.basis==="hs")return{lv:"avg",t:"평균",cls:"p-mut",why:"품목 통계가 없어 여러 품목이 섞인 관세청 HS 평균으로 대신한 참고값입니다."};
+  return{lv:"avg",t:"평균",cls:"p-mut",why:"여러 업체·제조사 제품이 섞인 평균입니다. 함량·등급에 따라 실제 단가와 차이가 클 수 있습니다."};
+}
 function fMakers(r){var k=r[6]+"|"+r[8];FD.mk=FD.mk||{};if(FD.mk[k]==null){var m={};FD.rows.forEach(function(x){if(x[6]===r[6]&&x[8]===r[8]&&x[7])m[x[7]]=1});FD.mk[k]=Object.keys(m).length}var n=FD.mk[k];return n>1?" (여러 제조사 "+n+"곳의 평균이라 제품별 가격 차이가 클 수 있음)":""}
 function fPrice(r){
   var idp=fIdent(r);if(idp)return idp;
@@ -957,11 +968,12 @@ function fPrice(r){
 }
 function money(v,sym){return v==null?"-":sym+v.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})}
 function fFiltered(){
-  var q=$("f_q").value.trim().toLowerCase().split(/\s+/).filter(Boolean),se=$("f_se").value,cn=$("f_cn").value,pd=+$("f_pd").value;
+  var q=$("f_q").value.trim().toLowerCase().split(/\s+/).filter(Boolean),se=$("f_se").value,cn=$("f_cn").value,pd=+$("f_pd").value,cf=$("f_cf")?$("f_cf").value:"";
   var cut="";if(pd>0){var d=new Date(Date.now()+9*3600e3);d.setUTCMonth(d.getUTCMonth()-pd);cut=d.toISOString().slice(0,10).replace(/-/g,"")}
   return FD.rows.filter(function(r){
     if(se!==""&&String(r[1])!==se)return false;
     if(cn&&r[8]!==cn)return false;
+    if(cf){var c0=fConf(fPrice(r),r);if(!c0||c0.lv!==cf)return false}
     if(cut&&r[2]<cut)return false;
     return q.every(function(t){return r.s.indexOf(t)>=0});
   });
@@ -979,7 +991,7 @@ function fRender(){
   drawTable(box,["구분","수입업체","제품명","제품명 (영문)","품목","제조업소","처리일자","국가 · 예상수입가 (kg당)"],shown.map(function(r){
     var p=fPrice(r);
     return{id:r[0],cells:['<span class="pill '+(r[1]===0?"p-ok":"p-info")+'">'+(r[1]===0?"건기식":"첨가물")+'</span>','<b>'+esc(r[3])+'</b>',esc(r[4]),'<span class="mut">'+esc(r[5])+'</span>',esc(r[6]),esc(r[7]),'<span class="num">'+esc(ymd(r[2]))+'</span>',
-      '<div style="white-space:nowrap"><b>'+esc(r[8]||"-")+'</b>'+(p?' <span class="num"'+(p.basis==="hs"?' style="color:var(--muted)" title="참고값: 관세청 HS 평균"':'')+'>'+(p.basis==="hs"?"≈":"")+esc(money(p.usd,"$"))+'</span> <span class="mut num">'+esc(money(p.eur,"€"))+'</span>'+(p.basis==="id"?' <span class="pill p-ok" title="'+esc(p.label)+'">업체 확정</span>':p.basis==="idOther"||p.basis==="idAvg"?' <span class="pill p-info" title="'+esc(p.label)+'">업체 실적</span>':''):' <span class="mut">가격 -</span>')+'</div>'+(r[9]&&r[9]!==r[8]?'<div class="mut">제조 '+esc(r[9])+'</div>':'')]};
+      '<div style="white-space:nowrap"><b>'+esc(r[8]||"-")+'</b>'+(p?' <span class="num"'+(p.basis==="hs"?' style="color:var(--muted)" title="참고값: 관세청 HS 평균"':'')+'>'+(p.basis==="hs"?"≈":"")+esc(money(p.usd,"$"))+'</span> <span class="mut num">'+esc(money(p.eur,"€"))+'</span>'+(function(){var cf=fConf(p,r);return cf?' <span class="pill '+cf.cls+'" title="'+esc(cf.why+" / "+p.label)+'">'+cf.t+'</span>':''})():' <span class="mut">가격 -</span>')+'</div>'+(r[9]&&r[9]!==r[8]?'<div class="mut">제조 '+esc(r[9])+'</div>':'')]};
   }),fPick,FD.sel,1200);
   if(res.length>shown.length){
     var m=document.createElement("div");m.className="row";m.style.padding="10px 12px";
@@ -1067,6 +1079,7 @@ async function fPick(id){
   var p=fPrice(r);
   var kv=[["구분",SE_NM[r[1]]],["수입업체",r[3]],["제품명",r[4]],["제품명 (영문)",r[5]],["품목",r[6]],["제조업소",r[7]],["처리일자",ymd(r[2])],["수출국",r[8]],["제조국",r[9]],
     ["예상수입가",p?money(p.usd,"$")+" / kg  ·  "+money(p.eur,"€")+" / kg":"추정할 HS코드가 없습니다"],
+    ["단가 신뢰도",(function(){var cf=fConf(p,r);return cf?cf.t+" · "+cf.why:""})()],
     ["추정 근거",p?p.label+" · 최근 12개월 "+Math.round(p.kg).toLocaleString("ko-KR")+"kg":""]].filter(function(x){return x[1]});
   var d=$("f_detail");
   d.innerHTML='<div class="dlg-head"><h2>'+esc(r[4]||r[6])+' <span class="mut">'+esc(r[3])+'</span></h2><button class="btn" id="fClose" type="button">닫기 ✕</button></div>'+
@@ -1093,7 +1106,7 @@ async function fPick(id){
 })();
 (function(){
   var t=null;$("f_q").addEventListener("input",function(){clearTimeout(t);t=setTimeout(function(){FD.limit=300;fRender()},200)});
-  ["f_se","f_cn","f_pd"].forEach(function(i){$(i).addEventListener("change",function(){FD.limit=300;fRender()})});
+  ["f_se","f_cn","f_pd","f_cf"].forEach(function(i){$(i).addEventListener("change",function(){FD.limit=300;fRender()})});
   Array.prototype.forEach.call(document.querySelectorAll("#s_sub .stab"),function(b){b.onclick=function(){sSub(b.getAttribute("data-sub"))}});
   $("f_xls").onclick=function(){
     if(!FD.rows){toast("데이터를 불러온 뒤 다시 눌러 주세요");return}
