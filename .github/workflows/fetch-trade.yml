@@ -1,0 +1,32 @@
+name: 수입 시세 수집
+
+on:
+  workflow_dispatch:
+    inputs:
+      probe:
+        description: "API 점검만 실행 (true/false)"
+        default: "true"
+  schedule:
+    - cron: "0 0 16 * *"   # 매월 16일 09:00 (한국시간)
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: API 점검
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.probe == 'true'
+        env:
+          K1: ${{ secrets.DATA_GO_KR_KEY }}
+          K2: ${{ secrets.DATA_GO_KR_KEY2 }}
+        run: |
+          echo "########## 키 1 (DATA_GO_KR_KEY) ##########"
+          DATA_GO_KR_KEY="$K1" node scripts/probe-apis.js || true
+          echo "########## 키 2 (DATA_GO_KR_KEY2) ##########"
+          DATA_GO_KR_KEY="$K2" node scripts/probe-apis.js || true
