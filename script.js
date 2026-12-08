@@ -3,12 +3,11 @@ var TPL_B64="UEsDBBQABgAIAAAAIQAlq5SHoQEAAGQGAAATAAgCW0NvbnRlbnRfVHlwZXNdLnhtbCC
 
 (function(){
 "use strict";
-var STATUSES=["검토중","발주준비","P.O 발송","생산·선적준비","선적(AWB 발행)","통관중","입고완료"];
+var STATUSES=["발주준비","P.O 발송","생산·선적준비","선적(AWB 발행)","통관중","입고완료"];
 var DOC_IMP=["P.O","Invoice","Packing List","B/L · AWB","C/O(원산지증명서)","COA","MSDS","수입신고필증","수입신고확인증","한글라벨","시험성적서","원료 소개자료","통관 묶음 PDF","기타"];
 var DOC_MAT=["원료 소개자료","COA","MSDS","규격서","시험성적서","인증서","기타"];
 var CHIPS=["유산균: 수입 시 반드시 밀봉","C/O 필요","C/O 불필요","냉장(저온) 운송","COA 필수","수입신고 전 서류 원본 확인"];
 var INCOS=["","FOB","CIF","CFR","EXW","FCA","CIP","DAP","DDP"];
-var REQDOCS=["COA","MSDS","C/O(원산지증명서)","한글라벨","시험성적서","위생증명서(HC)","Non-GMO 증명","제조공정도","원재료 배합비","기능성원료 인정서","Halal/Kosher","알레르기 정보"];
 var CURS=["USD","EUR","KRW","JPY","CNY"];
 var S={imports:[],materials:[],customers:[],quotes:[],food:[],foodMeta:null,company:{}};
 var db=null,assets=null,downloads=null,userCap=null,sampleCap=null,cols={},canWrite=true,tab="progress",foodSubbed=false;
@@ -258,18 +257,19 @@ function payState(it){
 }
 function stClass(s){return s==="검토중"?"p-warn":s==="입고완료"?"p-ok":(s==="발주준비"?"p-mut":(s==="통관중"?"p-warn":"p-info"))}
 function pStats(){
-  var it=S.imports,review=it.filter(function(i){return i.status==="검토중"}).length,active=it.filter(function(i){return i.status!=="입고완료"&&i.status!=="검토중"}).length;
+  var it=S.imports.filter(isOrder),active=it.filter(function(i){return i.status!=="입고완료"}).length;
   var ship=it.filter(function(i){return i.status==="선적(AWB 발행)"||i.status==="통관중"}).length;
   var by={};it.forEach(function(i){var o=owed(i);if(o>0.005){var c=i.cur||"USD";by[c]=(by[c]||0)+o}});
   var ot=Object.keys(by).map(function(c){return fmt(by[c],c)}).join(" / ")||"없음";
   var s=$("p_stats");s.textContent="";
-  [["검토 중",review+"건"],["진행 중 P.O",active+"건"],["선적·통관 단계",ship+"건"],["미지급 잔액",ot]].forEach(function(r){
+  [["진행 중 P.O",active+"건"],["선적·통관 단계",ship+"건"],["미지급 잔액",ot]].forEach(function(r){
     var d=document.createElement("div");d.className="stat";var k=document.createElement("div");k.className="k";k.textContent=r[0];
     var v=document.createElement("div");v.className="v";v.textContent=r[1];d.appendChild(k);d.appendChild(v);s.appendChild(d)});
 }
 function pFiltered(){
   var q=$("p_q").value.trim().toLowerCase(),fs=$("p_fs").value,fp=$("p_fp").value;
   return S.imports.filter(function(i){
+    if(isReview(i))return false;
     if(fs&&i.status!==fs)return false;
     if(fp==="unpaid"&&owed(i)<=0.005)return false;
     if(fp==="paid"&&owed(i)>0.005)return false;
@@ -278,7 +278,7 @@ function pFiltered(){
 }
 function pList(){
   pStats();var box=$("p_list"),rows=pFiltered();
-  if(!S.imports.length){emptyBox(box,"등록된 수입 건이 없습니다","“검토 건 등록”으로 견적 검토 중인 원료를, “새 P.O 등록”으로 발주한 건을 기록하세요. 서류(Invoice, B/L, C/O 등)는 등록 후 같은 화면에서 올릴 수 있습니다.");return}
+  if(!S.imports.some(isOrder)){emptyBox(box,"등록된 발주건이 없습니다","“새 P.O 등록”으로 발주한 건을 기록하세요. 견적 검토 중인 원료는 “수입진행 검토건”에 등록합니다. 서류(Invoice, B/L, C/O 등)는 등록 후 같은 화면에서 올릴 수 있습니다.");return}
   if(!rows.length){emptyBox(box,"조건에 맞는 P.O가 없습니다","검색어나 필터를 바꿔 보세요.");return}
   drawTable(box,["P.O 번호","거래처","원료","패킹 / 인코텀즈","총 금액","상태","대금","AWB","서류"],rows.map(function(i){
     var ps=payState(i);
@@ -294,7 +294,7 @@ function pList(){
   }),pOpen,P.sel,900);
 }
 function pOpen(id,st){
-  var it=id==="new"?{status:st||"발주준비",cur:"USD",co:"미정",payments:[],docs:[],reqDocs:[],qCur:"USD",qUnit:"kg",qDate:st==="검토중"?today():""}:S.imports.filter(function(x){return x.id===id})[0];
+  var it=id==="new"?{stage:"order",status:"발주준비",cur:"USD",co:"미정",payments:[],docs:[]}:S.imports.filter(function(x){return x.id===id})[0];
   if(!it)return;
   P.sel=id;P.editing=clone(it);P.copiedFrom=null;pEditor();pList();$("p_host").scrollIntoView({behavior:"smooth",block:"start"});
 }
@@ -312,11 +312,10 @@ function pStartCopy(src){
   var f=$("f_po");if(f)f.focus();
 }
 function pOpenCopy(id){var src=S.imports.filter(function(x){return x.id===id})[0];if(src)pStartCopy(src)}
-var PF={po:"f_po",supplier:"f_supplier",material:"f_material",pack:"f_pack",status:"f_status",incoterms:"f_incoterms",price:"f_price",cur:"f_cur",qty:"f_qty",qunit:"f_qunit",hs:"f_hs",duty:"f_duty",co:"f_co",notes:"f_notes",orderDate:"f_orderDate",poDate:"f_poDate",awb:"f_awb",awbDate:"f_awbDate",eta:"f_eta",qDate:"f_qDate",qTerm:"f_qTerm",qPlace:"f_qPlace",qPrice:"f_qPrice",qCur:"f_qCur",qUnit:"f_qUnit",qMoq:"f_qMoq",qLead:"f_qLead",qValid:"f_qValid",qNote:"f_qNote"};
+var PF={po:"f_po",supplier:"f_supplier",material:"f_material",pack:"f_pack",status:"f_status",incoterms:"f_incoterms",price:"f_price",cur:"f_cur",qty:"f_qty",qunit:"f_qunit",hs:"f_hs",duty:"f_duty",co:"f_co",notes:"f_notes",orderDate:"f_orderDate",poDate:"f_poDate",awb:"f_awb",awbDate:"f_awbDate",eta:"f_eta"};
 function pPull(){
   if(!$("f_po"))return;
   Object.keys(PF).forEach(function(k){if($(PF[k]))P.editing[k]=$(PF[k]).value});
-  P.editing.reqDocs=Array.prototype.filter.call(document.querySelectorAll("#reqDocs input[type=checkbox]"),function(c){return c.checked}).map(function(c){return c.value});
   P.editing.payments=Array.prototype.map.call(document.querySelectorAll("#payRows .pay"),function(r){return{label:r.querySelector(".pl").value,amount:r.querySelector(".pa").value,date:r.querySelector(".pd").value,paid:r.querySelector(".pp").checked}});
 }
 function pEditor(){
@@ -326,24 +325,19 @@ function pEditor(){
    '<div class="row between"><h2>'+(isNew?(it.status==="검토중"?"새 검토 건 등록":"새 P.O 등록"):(it.status==="검토중"?"검토 건 "+esc(it.material||it.supplier||""):"P.O "+esc(it.po||"")))+'</h2><button class="btn" id="pClose" type="button">닫기</button></div>'+
    (isNew&&canWrite&&S.imports.length?'<div class="row"><label for="p_load" style="flex:1 1 260px">기존 P.O 불러오기 (내용을 그대로 채우고 달라지는 부분만 수정)<select id="p_load"><option value="">선택하세요</option>'+S.imports.slice().sort(function(a,b){return String(b.createdAt||"").localeCompare(String(a.createdAt||""))}).map(function(x){return '<option value="'+esc(x.id)+'">'+esc((x.po||"(번호 없음)")+" · "+(x.supplier||"")+" · "+(x.material||""))+'</option>'}).join("")+'</select></label></div>':'')+
    (isNew&&P.copiedFrom!=null?'<div class="note">P.O '+esc(P.copiedFrom)+' 의 내용을 불러왔습니다. P.O 번호와 달라지는 항목만 고친 뒤 저장하세요. 서류, 지급 완료 표시, 일정은 비워 두었습니다.</div>':'')+
-   '<fieldset><legend>기본 정보</legend><div class="grid">'+fld("f_po","P.O 번호",it.po,"text",'placeholder="'+(it.status==="검토중"?"검토 단계면 비워 두세요":"예: PO-2026-012")+'"')+fld("f_supplier","거래처(수출사)",it.supplier)+fld("f_material","원료명",it.material,"text",'list="dl_mat"')+fld("f_pack","패킹 단위",it.pack,"text",'placeholder="예: 20kg/Carton"')+selF("f_status","진행 상태",STATUSES,it.status)+'</div></fieldset>'+
-   '<fieldset><legend>1차 견적 (검토용)</legend><div class="grid">'+fld("f_qDate","견적 받은 날",it.qDate,"date")+selF("f_qTerm","가격 조건",INCOS,it.qTerm||"")+fld("f_qPlace","인도 장소",it.qPlace,"text",'placeholder="예: Busan, Incheon, Mumbai"')+fld("f_qPrice","견적 단가",it.qPrice,"number",'step="any" min="0"')+selF("f_qCur","통화",CURS,it.qCur||"USD")+fld("f_qUnit","단가 기준",it.qUnit||"kg","text",'placeholder="kg"')+fld("f_qMoq","MOQ",it.qMoq,"text",'placeholder="예: 25kg"')+fld("f_qLead","리드타임",it.qLead,"text",'placeholder="예: 발주 후 3주"')+fld("f_qValid","견적 유효기간",it.qValid,"date")+
-     '<label class="wide" for="f_qNote">견적 메모 (함량·규격·샘플 등)<textarea id="f_qNote"'+(canWrite?"":" disabled")+' placeholder="예: HCA 60% 수용성, 샘플 500g 요청">'+esc(it.qNote)+'</textarea></label>'+
-     '<div class="wide"><div class="mut" style="margin-bottom:6px">특별히 필요한 서류</div><div id="reqDocs" class="row" style="flex-wrap:wrap;gap:6px 14px">'+REQDOCS.map(function(d){return '<label class="chk"><input type="checkbox" value="'+esc(d)+'"'+((it.reqDocs||[]).indexOf(d)>=0?" checked":"")+(canWrite?"":" disabled")+'>'+esc(d)+'</label>'}).join("")+'</div><div class="mut" style="margin-top:6px">그 밖의 서류나 주의사항은 아래 “특별 필요서류 · 주의사항”에 적어 주세요.</div></div>'+
-   '</div></fieldset>'+
+   '<fieldset><legend>기본 정보</legend><div class="grid">'+fld("f_po","P.O 번호",it.po,"text",'placeholder="예: PO-2026-012"')+fld("f_supplier","거래처(수출사)",it.supplier)+fld("f_material","원료명",it.material,"text",'list="dl_mat"')+fld("f_pack","패킹 단위",it.pack,"text",'placeholder="예: 20kg/Carton"')+selF("f_status","진행 상태",STATUSES,it.status)+'</div></fieldset>'+
    '<fieldset><legend>거래조건 · 원가</legend><div class="grid">'+fld("f_incoterms","인코텀즈",it.incoterms,"text",'placeholder="예: FOB Busan, CIF Incheon"')+fld("f_price","단가(원가)",it.price,"number",'step="any" min="0"')+selF("f_cur","통화",CURS,it.cur)+fld("f_qty","수량",it.qty,"number",'step="any" min="0"')+fld("f_qunit","수량 단위",it.qunit||"kg")+fld("f_hs","HS CODE",it.hs,"text",'placeholder="0000.00-0000"')+fld("f_duty","관세율(%)",it.duty,"number",'step="any" min="0"')+selF("f_co","C/O(원산지증명서)",["미정","필요","불필요"],it.co)+
      '<label class="wide" for="f_notes">특별 필요서류 · 주의사항<textarea id="f_notes"'+(canWrite?"":" disabled")+' placeholder="예: 유산균은 수입 시 반드시 밀봉">'+esc(it.notes)+'</textarea>'+(canWrite?'<span class="chips">'+CHIPS.map(function(c){return '<button type="button" class="chip" data-chip="'+esc(c)+'">+ '+esc(c)+'</button>'}).join("")+'</span>':'')+'</label>'+
    '</div><div class="sum" id="calc" style="margin-top:10px"></div></fieldset>'+
    '<fieldset><legend>일정</legend><div class="grid">'+fld("f_orderDate","오더일자",it.orderDate,"date")+fld("f_poDate","P.O 발송일자",it.poDate,"date")+fld("f_awb","AWB 번호",it.awb)+fld("f_awbDate","AWB 발행일자",it.awbDate,"date")+fld("f_eta","입항 예정일",it.eta,"date")+'</div></fieldset>'+
    '<fieldset><legend>대금 지급</legend><div id="payRows"></div>'+(canWrite?'<button class="btn" id="addPay" type="button">+ 지급 내역 추가</button>':'')+'<div class="sum" id="paySum" style="margin-top:10px"></div></fieldset>'+
    '<fieldset><legend>서류함</legend>'+(isNew?'<div class="mut">P.O를 저장하면 서류를 올릴 수 있습니다.</div>':'<div id="p_docs"></div>')+'</fieldset>'+
-   '<div class="actions"><div>'+(!isNew&&canWrite?'<button class="btn danger" id="pDel" type="button">이 P.O 삭제</button>':'')+'</div><div class="row">'+(!isNew&&canWrite&&it.status==="검토중"?'<button class="btn" id="pToPo" type="button">발주 진행으로 전환</button>':'')+(!isNew&&canWrite?'<button class="btn" id="pCopy" type="button">복사해서 새 P.O</button>':'')+'<button class="btn" id="pCancel" type="button">취소</button>'+(canWrite?'<button class="btn primary" id="pSave" type="button">저장</button>':'')+'</div></div></div>';
+   '<div class="actions"><div>'+(!isNew&&canWrite?'<button class="btn danger" id="pDel" type="button">이 P.O 삭제</button>':'')+'</div><div class="row">'+(!isNew&&canWrite?'<button class="btn" id="pCopy" type="button">복사해서 새 P.O</button>':'')+'<button class="btn" id="pCancel" type="button">취소</button>'+(canWrite?'<button class="btn primary" id="pSave" type="button">저장</button>':'')+'</div></div></div>';
   pPay();pCalc();
   if(!isNew)mountDocs($("p_docs"),{get:function(){return P.editing},id:P.sel,col:"imports",types:DOC_IMP,bundle:true,label:function(){return P.editing.po}});
   $("pClose").onclick=$("pCancel").onclick=pClose;
   if($("p_load"))$("p_load").onchange=function(){if(this.value)pOpenCopy(this.value)};
   if($("pCopy"))$("pCopy").onclick=function(){pPull();pStartCopy(P.editing)};
-  if($("pToPo"))$("pToPo").onclick=function(){pPull();var e=P.editing;e.status="발주준비";if(!e.orderDate)e.orderDate=today();if(!e.incoterms&&e.qTerm)e.incoterms=e.qTerm+(e.qPlace?" "+e.qPlace:"");if(!e.price&&e.qPrice){e.price=e.qPrice;e.cur=e.qCur||e.cur}pEditor();toast("발주준비로 바꿨습니다. P.O 번호를 넣고 저장하세요");var f=$("f_po");if(f)f.focus()};
   Array.prototype.forEach.call(host.querySelectorAll("[data-chip]"),function(b){b.onclick=function(){var t=$("f_notes"),c=b.getAttribute("data-chip");if(t.value.indexOf(c)<0)t.value=(t.value?t.value.replace(/\s+$/,"")+"\n":"")+c}});
   ["f_price","f_qty","f_cur","f_duty"].forEach(function(i){$(i).addEventListener("input",pCalc)});
   if($("addPay"))$("addPay").onclick=function(){pPull();P.editing.payments.push({label:"",amount:"",date:"",paid:false});pPay();pCalc()};
@@ -372,10 +366,10 @@ function pPay(){
 }
 function pClose(){P.editing=null;P.sel=null;P.copiedFrom=null;pEditor();pList()}
 async function pSave(){
-  pPull();if(P.editing.status==="검토중"){if(!String(P.editing.material||"").trim()&&!String(P.editing.supplier||"").trim()){toast("원료명이나 거래처를 입력해 주세요");$("f_material").focus();return}}else if(!String(P.editing.po||"").trim()){toast("P.O 번호를 입력해 주세요 (아직 발주 전이면 진행 상태를 “검토중”으로 두세요)");$("f_po").focus();return}
+  pPull();if(!String(P.editing.po||"").trim()){toast("P.O 번호를 입력해 주세요 (아직 견적 검토 중이면 “수입진행 검토건”에 등록하세요)");$("f_po").focus();return}
   var btn=$("pSave");btn.disabled=true;
   try{
-    var data=clone(P.editing);delete data.id;if(!data.createdAt)data.createdAt=today();data.updatedAt=today();
+    var data=clone(P.editing);delete data.id;data.stage="order";if(!data.createdAt)data.createdAt=today();data.updatedAt=today();
     var ref=P.sel==="new"?cols.imports.doc():cols.imports.doc(P.sel);
     await ref.set(data);toast("저장했습니다");
     if(P.sel==="new"){P.sel=ref.id;P.editing=Object.assign({id:ref.id},data);pEditor();pList()}else btn.disabled=false;
@@ -383,11 +377,113 @@ async function pSave(){
 }
 async function pDelete(){try{await cols.imports.doc(P.sel).delete();toast("삭제했습니다");pClose()}catch(e){toast("삭제하지 못했습니다")}}
 function pXls(){
-  var cs=[["P.O번호","po"],["거래처","supplier"],["원료명","material"],["패킹단위","pack"],["인코텀즈","incoterms"],["단가","price"],["통화","cur"],["수량","qty"],["수량단위","qunit"],["총금액",total],["HS CODE","hs"],["관세율(%)","duty"],["C/O","co"],["특별필요서류/주의","notes"],["오더일자","orderDate"],["P.O발송일","poDate"],["AWB번호","awb"],["AWB발행일","awbDate"],["입항예정일","eta"],["상태","status"],["견적일","qDate"],["견적조건","qTerm"],["인도장소","qPlace"],["견적단가","qPrice"],["견적통화","qCur"],["MOQ","qMoq"],["리드타임","qLead"],["필요서류",function(i){return (i.reqDocs||[]).join(", ")}],["지급완료금액",paidSum],["미지급잔액",owed],["서류수",function(i){return (i.docs||[]).length}]];
+  var cs=[["P.O번호","po"],["거래처","supplier"],["원료명","material"],["패킹단위","pack"],["인코텀즈","incoterms"],["단가","price"],["통화","cur"],["수량","qty"],["수량단위","qunit"],["총금액",total],["HS CODE","hs"],["관세율(%)","duty"],["C/O","co"],["특별필요서류/주의","notes"],["오더일자","orderDate"],["P.O발송일","poDate"],["AWB번호","awb"],["AWB발행일","awbDate"],["입항예정일","eta"],["상태","status"],["지급완료금액",paidSum],["미지급잔액",owed],["서류수",function(i){return (i.docs||[]).length}]];
   var aoa=[cs.map(function(c){return c[0]})];
   pFiltered().forEach(function(i){aoa.push(cs.map(function(c){var v=typeof c[1]==="function"?c[1](i):i[c[1]];return v==null?"":v}))});
   saveTable("수입진행목록_"+today(),aoa);
 }
+
+/* ---------- ④ 수입진행 검토건 (견적 검토 중인 원료) ---------- */
+var R_STATUSES=["검토중","샘플 요청","가격 협상","보류","미채택"];
+var DOC_REV=["견적서","COA","MSDS","스펙시트","원료 소개자료","시험성적서","기타"];
+var R={sel:null,editing:null};
+function isReview(i){return i.stage==="review"||(!i.stage&&i.status==="검토중")}
+function isOrder(i){return !isReview(i)}
+function rStClass(s){return s==="미채택"?"p-mut":s==="보류"?"p-mut":s==="가격 협상"?"p-warn":s==="샘플 요청"?"p-info":"p-warn"}
+function pSub(s){
+  P.sub=s;
+  Array.prototype.forEach.call(document.querySelectorAll("#p_sub .stab"),function(b){b.setAttribute("aria-selected",b.getAttribute("data-sub")===s?"true":"false")});
+  $("p_order").hidden=s!=="order";$("p_rev").hidden=s!=="review";
+  if(s==="order")pList();else rList();
+}
+function rFiltered(){
+  var q=$("r_q").value.trim().toLowerCase(),fs=$("r_fs").value;
+  return S.imports.filter(function(i){
+    if(!isReview(i))return false;
+    if(fs&&(i.status||"검토중")!==fs)return false;
+    return !q||[i.supplier,i.material,i.pack,i.qTerm,i.qPlace,i.qNote].join(" ").toLowerCase().indexOf(q)>=0;
+  }).sort(function(a,b){return String(b.qDate||b.createdAt||"").localeCompare(String(a.qDate||a.createdAt||""))});
+}
+function rStats(){
+  var all=S.imports.filter(isReview),s=$("r_stats");s.textContent="";
+  var act=all.filter(function(i){return ["보류","미채택"].indexOf(i.status)<0}).length;
+  var m30=new Date(Date.now()-30*864e5).toISOString().slice(0,10),rec=all.filter(function(i){return (i.qDate||"")>=m30}).length;
+  [["검토 중인 원료",act+"건"],["최근 30일 받은 견적",rec+"건"],["보류 · 미채택",(all.length-act)+"건"]].forEach(function(r){
+    var d=document.createElement("div");d.className="stat";d.innerHTML='<div class="k">'+esc(r[0])+'</div><div class="v">'+esc(r[1])+'</div>';s.appendChild(d)});
+}
+function rList(){
+  rStats();var box=$("r_list"),rows=rFiltered();
+  if(!S.imports.some(isReview)){emptyBox(box,"등록된 검토건이 없습니다","“+ 검토건 등록”으로 견적을 받아 검토 중인 원료를 기록하고, 견적서·COA 같은 서류를 함께 보관하세요.");return}
+  if(!rows.length){emptyBox(box,"조건에 맞는 검토건이 없습니다","검색어나 필터를 바꿔 보세요.");return}
+  drawTable(box,["원료명","거래처","패킹 단위","가격 조건","견적 단가","MOQ","리드타임","견적 받은 날","상태","서류"],rows.map(function(i){
+    return{id:i.id,cells:['<b>'+esc(i.material||"-")+'</b>',esc(i.supplier),esc(i.pack),esc((i.qTerm||"")+(i.qPlace?" "+i.qPlace:""))||'<span class="mut">-</span>',
+      n(i.qPrice)?'<span class="num">'+esc(fmt(i.qPrice,i.qCur||"USD"))+'</span><span class="mut"> / '+esc(i.qUnit||"kg")+'</span>':'<span class="mut">-</span>',
+      esc(i.qMoq),esc(i.qLead),'<span class="num">'+esc(i.qDate||"")+'</span>','<span class="pill '+rStClass(i.status)+'">'+esc(i.status||"검토중")+'</span>','<span class="num">'+((i.docs||[]).length)+'개</span>']};
+  }),rOpen,R.sel,1000);
+}
+function rOpen(id){
+  var it=id==="new"?{stage:"review",status:"검토중",qDate:today(),qCur:"USD",qUnit:"kg",docs:[]}:S.imports.filter(function(x){return x.id===id})[0];
+  if(!it)return;R.sel=id;R.editing=clone(it);rEditor();rList();$("r_host").scrollIntoView({behavior:"smooth",block:"start"});
+}
+var RF={supplier:"r_supplier",material:"r_material",pack:"r_pack",status:"r_status",qDate:"r_qDate",qTerm:"r_qTerm",qPlace:"r_qPlace",qPrice:"r_qPrice",qCur:"r_qCur",qUnit:"r_qUnit",qMoq:"r_qMoq",qLead:"r_qLead",qNote:"r_qNote"};
+function rPull(){if(!$("r_material"))return;Object.keys(RF).forEach(function(k){R.editing[k]=$(RF[k]).value})}
+function rEditor(){
+  var host=$("r_host");if(!R.editing){host.textContent="";return}
+  var it=R.editing,isNew=R.sel==="new";
+  host.innerHTML='<div class="panel editor">'+
+   '<div class="row between"><h2>'+(isNew?"새 검토건 등록":"검토건 · "+esc(it.material||it.supplier||""))+'</h2><button class="btn" id="rClose" type="button">닫기</button></div>'+
+   '<fieldset><legend>기본 정보</legend><div class="grid">'+fld("r_supplier","거래처",it.supplier)+fld("r_material","원료명",it.material,"text",'list="dl_mat"')+fld("r_pack","패킹 단위",it.pack,"text",'placeholder="예: 20kg/Carton"')+selF("r_status","진행 상태",R_STATUSES,it.status||"검토중")+'</div></fieldset>'+
+   '<fieldset><legend>견적</legend><div class="grid">'+fld("r_qDate","견적 받은 날",it.qDate,"date")+selF("r_qTerm","가격 조건",INCOS,it.qTerm||"")+fld("r_qPlace","인도 장소",it.qPlace,"text",'placeholder="예: Busan, Incheon, Mumbai"')+fld("r_qPrice","견적 단가",it.qPrice,"number",'step="any" min="0"')+selF("r_qCur","통화",CURS,it.qCur||"USD")+fld("r_qUnit","단가 기준",it.qUnit||"kg","text",'placeholder="kg"')+fld("r_qMoq","MOQ",it.qMoq,"text",'placeholder="예: 25kg"')+fld("r_qLead","리드타임",it.qLead,"text",'placeholder="예: 발주 후 3주"')+
+     '<label class="wide" for="r_qNote">견적 메모 (함량·규격·샘플 등)<textarea id="r_qNote"'+(canWrite?"":" disabled")+' placeholder="예: HCA 60% 수용성, 샘플 500g 요청">'+esc(it.qNote)+'</textarea></label></div></fieldset>'+
+   '<fieldset><legend>서류함</legend>'+(isNew?'<div class="mut">검토건을 저장하면 견적서, COA, 스펙시트 같은 서류를 올릴 수 있습니다.</div>':'<div id="r_docs"></div>')+'</fieldset>'+
+   '<div class="actions"><div>'+(!isNew&&canWrite?'<button class="btn danger" id="rDel" type="button">이 검토건 삭제</button>':'')+'</div><div class="row">'+(!isNew&&canWrite?'<button class="btn" id="rToPo" type="button">발주건으로 전환</button>':'')+'<button class="btn" id="rCancel" type="button">취소</button>'+(canWrite?'<button class="btn primary" id="rSave" type="button">저장</button>':'')+'</div></div></div>';
+  if(!isNew)mountDocs($("r_docs"),{get:function(){return R.editing},id:R.sel,col:"imports",types:DOC_REV});
+  $("rClose").onclick=$("rCancel").onclick=rClose;
+  if($("rSave"))$("rSave").onclick=rSave;
+  if($("rDel"))$("rDel").onclick=function(){var b=$("rDel");if(b.getAttribute("data-arm")!=="1"){b.setAttribute("data-arm","1");b.textContent="한 번 더 누르면 삭제됩니다";return}rDelete()};
+  if($("rToPo"))$("rToPo").onclick=rToOrder;
+}
+function rClose(){R.editing=null;R.sel=null;rEditor();rList()}
+async function rSave(){
+  rPull();var e=R.editing;
+  if(!String(e.material||"").trim()&&!String(e.supplier||"").trim()){toast("원료명이나 거래처를 입력해 주세요");$("r_material").focus();return}
+  var btn=$("rSave");btn.disabled=true;
+  try{
+    var data=clone(e);delete data.id;data.stage="review";if(!data.createdAt)data.createdAt=today();data.updatedAt=today();
+    var ref=R.sel==="new"?cols.imports.doc():cols.imports.doc(R.sel);
+    await ref.set(data);toast("검토건을 저장했습니다");
+    if(R.sel==="new"){R.sel=ref.id;R.editing=Object.assign({id:ref.id},data);rEditor();rList()}else btn.disabled=false;
+  }catch(err){btn.disabled=false;toast("저장하지 못했습니다. 권한을 확인해 주세요")}
+}
+async function rDelete(){try{await cols.imports.doc(R.sel).delete();toast("삭제했습니다");rClose()}catch(e){toast("삭제하지 못했습니다")}}
+async function rToOrder(){
+  rPull();var e=clone(R.editing),id=R.sel;
+  e.stage="order";e.status="발주준비";if(!e.orderDate)e.orderDate=today();
+  if(!e.incoterms&&e.qTerm)e.incoterms=e.qTerm+(e.qPlace?" "+e.qPlace:"");
+  if(!e.price&&e.qPrice){e.price=e.qPrice;e.cur=e.qCur||"USD"}
+  if(!e.qunit)e.qunit=e.qUnit||"kg";if(!e.co)e.co="미정";if(!e.payments)e.payments=[];
+  try{
+    var data=clone(e);delete data.id;data.updatedAt=today();
+    await cols.imports.doc(id).set(data);
+    R.editing=null;R.sel=null;rEditor();
+    pSub("order");P.sel=id;P.editing=Object.assign({id:id},data);P.copiedFrom=null;pEditor();pList();
+    $("p_host").scrollIntoView({behavior:"smooth",block:"start"});var f=$("f_po");if(f)f.focus();
+    toast("발주건으로 옮겼습니다. P.O 번호를 넣고 저장하세요");
+  }catch(err){toast("전환하지 못했습니다. 권한을 확인해 주세요")}
+}
+function rXls(){
+  var cs=[["원료명","material"],["거래처","supplier"],["패킹단위","pack"],["진행상태","status"],["견적받은날","qDate"],["가격조건","qTerm"],["인도장소","qPlace"],["견적단가","qPrice"],["통화","qCur"],["단가기준","qUnit"],["MOQ","qMoq"],["리드타임","qLead"],["견적메모","qNote"],["서류수",function(i){return (i.docs||[]).length}]];
+  var aoa=[cs.map(function(c){return c[0]})];
+  rFiltered().forEach(function(i){aoa.push(cs.map(function(c){var v=typeof c[1]==="function"?c[1](i):i[c[1]];return v==null?"":v}))});
+  saveTable("수입검토건_"+today(),aoa);
+}
+(function(){
+  $("r_fs").innerHTML='<option value="">상태 전체</option>'+R_STATUSES.map(function(s){return '<option>'+esc(s)+'</option>'}).join("");
+  $("r_q").addEventListener("input",rList);$("r_fs").addEventListener("change",rList);
+  $("r_new").onclick=function(){if(!canWrite){toast("등록 권한이 없습니다");return}rOpen("new")};
+  $("r_xls").onclick=rXls;
+  Array.prototype.forEach.call(document.querySelectorAll("#p_sub .stab"),function(b){b.onclick=function(){pSub(b.getAttribute("data-sub"))}});
+})();
 
 /* ---------- ② 원료 리스트 ---------- */
 function mFiltered(){
@@ -1132,7 +1228,7 @@ function showTab(t){
   if(t==="search")sSub(FD.sub);
   if(t==="materials")mList();
   if(t==="quotes"){qSub(Q.sub);if(Q.sub==="compose")qCompose()}
-  if(t==="progress")pList();
+  if(t==="progress")pSub(P.sub||"order");
   try{if(location.hash!=="#"+t)location.hash=t}catch(e){}
 }
 Array.prototype.forEach.call(document.querySelectorAll("#tabs .tab"),function(b){b.onclick=function(){showTab(b.getAttribute("data-tab"))}});
@@ -1140,7 +1236,6 @@ Array.prototype.forEach.call(document.querySelectorAll("#q_sub .stab"),function(
 $("p_fs").innerHTML='<option value="">상태 전체</option>'+STATUSES.map(function(s){return '<option>'+esc(s)+'</option>'}).join("");
 $("p_q").addEventListener("input",pList);$("p_fs").addEventListener("change",pList);$("p_fp").addEventListener("change",pList);
 $("p_new").onclick=function(){if(!canWrite){toast("등록 권한이 없습니다");return}pOpen("new")};
-$("p_review").onclick=function(){if(!canWrite){toast("등록 권한이 없습니다");return}pOpen("new","검토중")};
 $("p_xls").onclick=pXls;
 $("m_q").addEventListener("input",mList);$("m_ft").addEventListener("change",mList);$("m_fc").addEventListener("change",mList);
 $("m_new").onclick=function(){if(!canWrite){toast("등록 권한이 없습니다");return}mOpen("new")};
@@ -1158,8 +1253,8 @@ showTab(["search","materials","quotes","progress"].indexOf(h0)>=0?h0:"progress")
   try{
     db=await c.use("db");assets=await c.use("assets");downloads=await c.use("downloads");userCap=await c.use("user");try{sampleCap=await c.use("sample")}catch(e){sampleCap=null}
     if(userCap&&userCap.can){try{if((await userCap.can("data.write"))===false)canWrite=false}catch(e){}}
-    if(!canWrite){$("rolenote").hidden=false;$("p_new").disabled=true;$("p_review").disabled=true;$("m_new").disabled=true;$("s_upBtn").disabled=true}
-    if(!downloads){$("p_xls").hidden=true;$("m_xls").hidden=true}
+    if(!canWrite){$("rolenote").hidden=false;$("p_new").disabled=true;$("r_new").disabled=true;$("m_new").disabled=true;$("s_upBtn").disabled=true}
+    if(!downloads){$("p_xls").hidden=true;$("m_xls").hidden=true;$("r_xls").hidden=true}
     if(!db){clearTimeout(timer);$("loadnote").textContent="저장소에 연결할 수 없습니다. 로그인 상태를 확인해 주세요.";$("loadnote").hidden=false;return}
     ["imports","materials","customers","quotes","importdata"].forEach(function(k){cols[k]=db.collection(k)});
     function watch(name,key,after){
@@ -1170,7 +1265,8 @@ showTab(["search","materials","quotes","progress"].indexOf(h0)>=0?h0:"progress")
     }
     watch("imports","imports",function(){
       if(P.sel&&P.sel!=="new"&&!S.imports.some(function(x){return x.id===P.sel})){P.editing=null;P.sel=null;pEditor()}
-      if(tab==="progress")pList();
+      if(R.sel&&R.sel!=="new"&&!S.imports.some(function(x){return x.id===R.sel})){R.editing=null;R.sel=null;rEditor()}
+      if(tab==="progress"){if(P.sub==="review")rList();else pList()}
     });
     watch("materials","materials",function(){
       if(M.sel&&M.sel!=="new"&&!S.materials.some(function(x){return x.id===M.sel})){M.editing=null;M.sel=null;mEditor()}

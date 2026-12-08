@@ -19,7 +19,7 @@
     <button class="tab" role="tab" data-tab="search" type="button">① 수입식품 검색</button>
     <button class="tab" role="tab" data-tab="materials" type="button">② 원료 리스트</button>
     <button class="tab" role="tab" data-tab="quotes" type="button">③ 견적서·거래처</button>
-    <button class="tab" role="tab" data-tab="progress" type="button">④ 수입진행</button>
+    <button class="tab" role="tab" data-tab="progress" type="button">④ 수입진행 및 검토건</button>
   </nav>
   <div id="loadnote" class="note" hidden>데이터에 아직 연결되지 않았습니다. 잠시 후에도 같으면 새로고침해 주세요.</div>
   <div id="rolenote" class="note" hidden>보기 전용 권한입니다. 등록과 수정은 편집 권한이 있는 사람만 할 수 있습니다.</div>
@@ -84,19 +84,35 @@
     <div id="q_customers" hidden></div>
   </section>
 
-  <!-- ④ 수입진행 -->
+  <!-- ④ 수입진행 및 검토건 -->
   <section class="sec" id="sec-progress" hidden>
-    <div class="stats" id="p_stats"></div>
-    <div class="bar">
-      <input type="search" id="p_q" placeholder="P.O번호, 거래처, 원료명, AWB, HS CODE, 견적조건 검색" aria-label="검색">
-      <select id="p_fs" aria-label="상태 필터"></select>
-      <select id="p_fp" aria-label="대금 필터"><option value="">대금 전체</option><option value="unpaid">미지급 있음</option><option value="paid">지급 완료</option></select>
-      <button class="btn" id="p_xls" type="button">엑셀 다운로드</button>
-      <button class="btn" id="p_review" type="button">+ 검토 건 등록</button>
-      <button class="btn primary" id="p_new" type="button">+ 새 P.O 등록</button>
+    <div class="subtabs" id="p_sub">
+      <button class="stab" data-sub="order" type="button" aria-selected="true">수입진행 발주건</button>
+      <button class="stab" data-sub="review" type="button">수입진행 검토건</button>
     </div>
-    <div class="panel tablebox" id="p_list"></div>
-    <div id="p_host"></div>
+    <div id="p_order" class="stack">
+      <div class="stats" id="p_stats"></div>
+      <div class="bar">
+        <input type="search" id="p_q" placeholder="P.O번호, 거래처, 원료명, AWB, HS CODE 검색" aria-label="발주건 검색">
+        <select id="p_fs" aria-label="상태 필터"></select>
+        <select id="p_fp" aria-label="대금 필터"><option value="">대금 전체</option><option value="unpaid">미지급 있음</option><option value="paid">지급 완료</option></select>
+        <button class="btn" id="p_xls" type="button">엑셀 다운로드</button>
+        <button class="btn primary" id="p_new" type="button">+ 새 P.O 등록</button>
+      </div>
+      <div class="panel tablebox" id="p_list"></div>
+      <div id="p_host"></div>
+    </div>
+    <div id="p_rev" class="stack" hidden>
+      <div class="stats" id="r_stats"></div>
+      <div class="bar">
+        <input type="search" id="r_q" placeholder="원료명, 거래처, 가격조건, 견적메모 검색" aria-label="검토건 검색">
+        <select id="r_fs" aria-label="검토 상태 필터"></select>
+        <button class="btn" id="r_xls" type="button">엑셀 다운로드</button>
+        <button class="btn primary" id="r_new" type="button">+ 검토건 등록</button>
+      </div>
+      <div class="panel tablebox" id="r_list"></div>
+      <div id="r_host"></div>
+    </div>
   </section>
 </div>
 <div id="toast" class="toast" hidden></div>
