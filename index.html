@@ -88,10 +88,11 @@
   <section class="sec" id="sec-progress" hidden>
     <div class="stats" id="p_stats"></div>
     <div class="bar">
-      <input type="search" id="p_q" placeholder="P.O번호, 거래처, 원료명, AWB, HS CODE 검색" aria-label="검색">
+      <input type="search" id="p_q" placeholder="P.O번호, 거래처, 원료명, AWB, HS CODE, 견적조건 검색" aria-label="검색">
       <select id="p_fs" aria-label="상태 필터"></select>
       <select id="p_fp" aria-label="대금 필터"><option value="">대금 전체</option><option value="unpaid">미지급 있음</option><option value="paid">지급 완료</option></select>
       <button class="btn" id="p_xls" type="button">엑셀 다운로드</button>
+      <button class="btn" id="p_review" type="button">+ 검토 건 등록</button>
       <button class="btn primary" id="p_new" type="button">+ 새 P.O 등록</button>
     </div>
     <div class="panel tablebox" id="p_list"></div>
