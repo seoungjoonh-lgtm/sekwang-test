@@ -28,5 +28,3 @@ jobs:
         run: |
           echo "########## 키 1 (DATA_GO_KR_KEY) ##########"
           DATA_GO_KR_KEY="$K1" node scripts/probe-apis.js || true
-          echo "########## 키 2 (DATA_GO_KR_KEY2) ##########"
-          DATA_GO_KR_KEY="$K2" node scripts/probe-apis.js || true
