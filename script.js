@@ -1622,6 +1622,9 @@ if(IS_GH){(function(){
   Array.prototype.forEach.call(document.querySelectorAll("#tabs .tab"),function(b){if(b.getAttribute("data-tab")!=="search")b.hidden=true});
   var sb=document.querySelector('#s_sub [data-sub="file"]');if(sb)sb.hidden=true;
   var ln=$("loadnote");if(ln){ln.hidden=true;ln.style.display="none"}
-  var h=document.querySelector("header .sub");if(h)h.textContent="식약처 수입신고(건강기능식품·식품첨가물)와 예상수입가를 매일 아침 자동으로 갱신합니다. 원료·견적·수입진행·주문·재고 관리는 사내용 Claude 앱에서 사용합니다.";
+  var h=document.querySelector("header .sub");if(h)h.textContent="식약처 수입신고(건강기능식품·식품첨가물)와 예상수입가를 매일 아침 자동으로 갱신합니다.";
+  var hd=document.querySelector("header");
+  if(hd){var lg=document.createElement("a");lg.className="btn";lg.textContent="직원 로그인";lg.href="https://claude.ai/artifact/f79db866-fefe-42f5-8011-82bf2b7d54b3";
+    lg.target="_blank";lg.rel="noopener";lg.style.textDecoration="none";lg.title="사내 직원 전용입니다. 권한이 있는 Claude 계정으로 로그인해야 열립니다.";hd.appendChild(lg)}
 })()}
 })();
