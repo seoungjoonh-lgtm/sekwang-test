@@ -1,2 +1,4 @@
 node_modules/
-gas/
+gas/Index.html
+gas/Seed.js
+gas/.clasp.json

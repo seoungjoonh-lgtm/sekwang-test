@@ -33,15 +33,20 @@ function drawTable(box,heads,rows,onPick,selId,minw){
   });
 }
 function emptyBox(box,title,body){box.innerHTML='<div class="empty"><b>'+esc(title)+'</b>'+esc(body)+'</div>'}
+function browserSave(filename,data){
+  var blob=data instanceof Blob?data:new Blob([data],{type:"application/octet-stream"});
+  var url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=filename;document.body.appendChild(a);a.click();
+  setTimeout(function(){URL.revokeObjectURL(url);a.remove()},4000);
+}
 async function saveTable(name,aoa){
-  if(!downloads){toast("이 화면에서는 다운로드를 사용할 수 없습니다");return}
+  var dlc=downloads||{save:async function(o){browserSave(o.filename,o.data)}};
   try{
     if(window.XLSX){
       var ws=XLSX.utils.aoa_to_sheet(aoa),wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"목록");
-      await downloads.save({filename:fname(name)+".xlsx",data:XLSX.write(wb,{bookType:"xlsx",type:"array"})});
+      await dlc.save({filename:fname(name)+".xlsx",data:XLSX.write(wb,{bookType:"xlsx",type:"array"})});
     }else{
       var q=function(v){v=v==null?"":String(v);return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
-      await downloads.save({filename:fname(name)+".csv",data:"\uFEFF"+aoa.map(function(r){return r.map(q).join(",")}).join("\r\n")});
+      await dlc.save({filename:fname(name)+".csv",data:"\uFEFF"+aoa.map(function(r){return r.map(q).join(",")}).join("\r\n")});
     }
     toast("파일을 저장했습니다");
   }catch(e){if(!e||e.code!=="declined")toast("저장하지 못했습니다")}
@@ -56,9 +61,13 @@ function guessType(name,types){
 var BLOBS={};
 var BUNDLE_CATS=["COA","수입신고필증","수입신고확인증","한글라벨"];
 var ALL_CATS=["COA","수입신고필증","수입신고확인증","한글라벨","시험성적서","원료 소개자료","기타"];
+function isDrive(u){return /^https:\/\/drive\.google\.com\//.test(u||"")}
+function docLinkable(u){return /^\/_blob\//.test(u||"")||isDrive(u)}
+function docLabel(e){e=e||{};return e.name||e.material||e.customer||e.customerName||e.lotNo||"기타"}
 function isBundleable(d){return /\.(pdf|png|jpe?g|webp)$/i.test(d.name||"")&&d.type!=="통관 묶음 PDF"}
 async function getBlob(d){
   if(BLOBS[d.url])return BLOBS[d.url];
+  if(isDrive(d.url)&&window.GAS_ASSETS){var g=await window.GAS_ASSETS.get(d.assetId);BLOBS[d.url]=g;return g}
   var r=await fetch(d.url);if(!r.ok)throw new Error("fetch");
   var b=await r.blob();BLOBS[d.url]=b;return b;
 }
@@ -211,9 +220,11 @@ function mountDocs(box,ctx){
     docs.forEach(function(d,idx){
       var r=document.createElement("div");r.className="doc";var left=document.createElement("div");
       var pill=document.createElement("span");pill.className="pill p-info";pill.textContent=d.type||"기타";
-      var a=document.createElement("a");a.textContent=" "+d.name;if(/^\/_blob\//.test(d.url||"")){a.href=d.url;a.target="_blank";a.rel="noopener";makeDraggable(a,d)}
+      var a=document.createElement("a");a.textContent=" "+d.name;if(docLinkable(d.url)){a.href=d.url;a.target="_blank";a.rel="noopener";if(!isDrive(d.url))makeDraggable(a,d)}
       var dt=document.createElement("span");dt.className="mut";dt.textContent="  "+(d.at||"");
       left.appendChild(pill);left.appendChild(a);left.appendChild(dt);r.appendChild(left);
+      if(isDrive(d.url)&&d.assetId){var dl=document.createElement("a");dl.className="btn sm";dl.textContent="내려받기";dl.style.marginRight="6px";dl.target="_blank";dl.rel="noopener";
+        dl.href="https://drive.google.com/uc?export=download&id="+encodeURIComponent(d.assetId);r.appendChild(dl)}
       if(canWrite){var b=document.createElement("button");b.className="btn sm";b.type="button";b.textContent="목록에서 제거";
         b.onclick=async function(){ctx.get().docs.splice(idx,1);await persist();draw()};r.appendChild(b)}
       list.appendChild(r);
@@ -229,7 +240,7 @@ function mountDocs(box,ctx){
       var added=[],fail=[];file.disabled=true;sel.disabled=true;st.style.color="";
       for(var i=0;i<files.length;i++){
         var f=files[i];st.textContent="올리는 중 "+(i+1)+" / "+files.length+" · "+f.name;
-        try{var r=await assets.upload(f);BLOBS[r.url]=f;added.push({type:sel.value||guessType(f.name,ctx.types),name:f.name,url:r.url,assetId:r.id,at:today()})}
+        try{var r=IS_GAS?await assets.upload(f,{col:ctx.col,label:docLabel(ctx.get())}):await assets.upload(f);BLOBS[r.url]=f;added.push({type:sel.value||guessType(f.name,ctx.types),name:f.name,url:r.url,assetId:r.id,at:today()})}
         catch(err){fail.push(f.name)}
       }
       if(added.length){var e=ctx.get();e.docs=(e.docs||[]).concat(added);await persist();draw()}
@@ -625,7 +636,7 @@ function oLotDocs(){
     var b=document.createElement("b");b.textContent=(l.lotNo||"(LOT 미기재)")+" · "+(l.material||"")+"  ";left.appendChild(b);
     if(!(l.docs||[]).length){var s=document.createElement("span");s.className="mut";s.textContent="등록된 LOT 서류가 없습니다 (⑥ 재고관리에서 등록)";left.appendChild(s)}
     (l.docs||[]).forEach(function(d){var p=document.createElement("span");p.className="pill p-info";p.textContent=d.type||"기타";left.appendChild(p);
-      var a=document.createElement("a");a.textContent=" "+d.name+"  ";if(/^\/_blob\//.test(d.url||"")){a.href=d.url;a.target="_blank";a.rel="noopener";makeDraggable(a,d)}left.appendChild(a)});
+      var a=document.createElement("a");a.textContent=" "+d.name+"  ";if(docLinkable(d.url)){a.href=d.url;a.target="_blank";a.rel="noopener";if(!isDrive(d.url))makeDraggable(a,d)}left.appendChild(a)});
     row.appendChild(left);box.appendChild(row);
   });
 }
@@ -1296,10 +1307,12 @@ function subFood(){
 /* ---------- ① 식약처 수입신고 (GitHub Actions가 매일 갱신하는 data/ 폴더) ---------- */
 // 행: [id, 구분(0 건기식/1 첨가물), 처리일자, 수입업체, 제품명, 제품명영문, 품목, 제조업소, 수출국, 제조국, HS6, 라벨유무]
 var IS_GH=/\.github\.io$/.test(location.hostname);
+/* Apps Script 판 (Google 스프레드시트·Drive 저장) */
+var IS_GAS=typeof google!=="undefined"&&!!(google.script&&google.script.run);
 var GH_URL="https://seoungjoonh-lgtm.github.io/sekwang-test/";
 var DATA_BASE=/\.github\.io$/.test(location.hostname)?"data/":"https://seoungjoonh-lgtm.github.io/sekwang-test/data/";
 var SE_NM=["건강기능식품","식품첨가물"];
-var FD={rows:null,loading:false,idx:null,trade:null,sel:null,limit:300,sub:"mfds",labels:{}};
+var FD={rows:null,loading:false,idx:null,trade:null,sel:null,page:1,sub:"mfds",labels:{}};
 function ymd(s){s=String(s||"");return s.length===8?s.slice(0,4)+"-"+s.slice(4,6)+"-"+s.slice(6):s}
 function sSub(s){
   FD.sub=s;
@@ -1308,7 +1321,7 @@ function sSub(s){
   if(s==="mfds")fLoad();else{subFood();sRender()}
 }
 async function fLoad(){
-  if(!IS_GH){
+  if(!IS_GH&&!IS_GAS){
     $("f_stats").textContent="";Array.prototype.forEach.call(document.querySelectorAll("#s_mfds .bar, #f_legend, #f_note"),function(e){e.hidden=true});
     $("f_list").innerHTML='<div class="empty"><b>매일 자동 갱신되는 식약처 수입신고 검색은 별도 페이지에서 열립니다</b><div style="margin:10px 0 14px">건강기능식품·식품첨가물 수입신고, 예상수입가(확정·추정·평균), 한글라벨을 매일 아침 6시에 새로 받아 보여줍니다. 이 화면(사내용)은 보안상 외부 데이터를 직접 불러올 수 없어 링크로 연결합니다.</div><a class="btn primary" href="'+GH_URL+'" target="_blank" rel="noopener">수입신고 검색 페이지 열기 ↗</a><div class="mut" style="margin-top:10px">'+esc(GH_URL)+'</div></div>';
     return;
@@ -1420,16 +1433,27 @@ function fRender(){
     var d=document.createElement("div");d.className="stat";d.innerHTML='<div class="k">'+esc(x[0])+'</div><div class="v">'+esc(x[1])+'</div>';st.appendChild(d)});
   var box=$("f_list");
   if(!res.length){emptyBox(box,"조건에 맞는 수입신고가 없습니다","기간을 늘리거나 다른 검색어로 찾아보세요.");return}
-  var shown=res.slice(0,FD.limit);
+  var PG=50,pages=Math.max(1,Math.ceil(res.length/PG));FD.page=Math.min(Math.max(1,FD.page||1),pages);
+  var shown=res.slice((FD.page-1)*PG,FD.page*PG);
   drawTable(box,["구분","수입업체","제품명","제품명 (영문)","품목","제조업소","처리일자","국가 · 예상수입가 (kg당)"],shown.map(function(r){
     var p=fPrice(r);
     return{id:r[0],cells:['<span class="pill '+(r[1]===0?"p-ok":"p-info")+'">'+(r[1]===0?"건기식":"첨가물")+'</span>','<b>'+esc(r[3])+'</b>',esc(r[4]),'<span class="mut">'+esc(r[5])+'</span>',esc(r[6]),esc(r[7]),'<span class="num">'+esc(ymd(r[2]))+'</span>',
       '<div style="white-space:nowrap"><b>'+esc(r[8]||"-")+'</b>'+(p?' <span class="num"'+(p.basis==="hs"?' style="color:var(--muted)" title="참고값: 관세청 HS 평균"':'')+'>'+(p.basis==="hs"?"≈":"")+esc(money(p.usd,"$"))+'</span> <span class="mut num">'+esc(money(p.eur,"€"))+'</span>'+(function(){var cf=fConf(p,r);return cf?' <span class="pill '+cf.cls+'" title="'+esc(cf.why+" / "+p.label)+'">'+cf.t+'</span>':''})():' <span class="mut">가격 -</span>')+'</div>'+(r[9]&&r[9]!==r[8]?'<div class="mut">제조 '+esc(r[9])+'</div>':'')]};
   }),fPick,FD.sel,1200);
-  if(res.length>shown.length){
-    var m=document.createElement("div");m.className="row";m.style.padding="10px 12px";
-    m.innerHTML='<span class="mut">'+shown.length.toLocaleString("ko-KR")+' / '+res.length.toLocaleString("ko-KR")+'건 표시</span><button class="btn sm" type="button">300건 더 보기</button>';
-    m.querySelector("button").onclick=function(){FD.limit+=300;fRender()};box.appendChild(m);
+  if(pages>1){
+    var m=document.createElement("div");m.className="row pager";m.style.cssText="padding:10px 12px;gap:4px;flex-wrap:wrap;align-items:center";
+    var from=(FD.page-1)*PG+1,to=from+shown.length-1;
+    var info=document.createElement("span");info.className="mut";info.style.marginRight="8px";
+    info.textContent=from.toLocaleString("ko-KR")+"–"+to.toLocaleString("ko-KR")+" / "+res.length.toLocaleString("ko-KR")+"건";m.appendChild(info);
+    function pbtn(label,pg,cur,dis){var b=document.createElement("button");b.type="button";b.className="btn sm"+(cur?" primary":"");b.textContent=label;b.disabled=!!dis;
+      if(cur)b.setAttribute("aria-current","page");b.onclick=function(){FD.page=pg;fRender();var t=$("f_list");if(t&&t.scrollIntoView)t.scrollIntoView({block:"start"})};m.appendChild(b)}
+    pbtn("‹ 이전",FD.page-1,false,FD.page===1);
+    var lo=Math.max(1,FD.page-4),hi=Math.min(pages,lo+9);lo=Math.max(1,hi-9);
+    if(lo>1){pbtn("1",1);if(lo>2){var e1=document.createElement("span");e1.className="mut";e1.textContent="…";m.appendChild(e1)}}
+    for(var pg=lo;pg<=hi;pg++)pbtn(String(pg),pg,pg===FD.page);
+    if(hi<pages){if(hi<pages-1){var e2=document.createElement("span");e2.className="mut";e2.textContent="…";m.appendChild(e2)}pbtn(String(pages),pages)}
+    pbtn("다음 ›",FD.page+1,false,FD.page===pages);
+    box.appendChild(m);
   }
 }
 function labelFields(txt){
@@ -1526,8 +1550,8 @@ async function fPick(id){
   if(!g.open){if(g.showModal)g.showModal();else g.setAttribute("open","")}
   d.scrollTop=0;g.scrollTop=0;
   $("fClose").onclick=fClose;
-  $("fImp").onclick=function(){fClose();$("f_q").value=r[3];FD.limit=300;fRender()};
-  $("fItm").onclick=function(){fClose();$("f_q").value=String(r[6]).split(",")[0].trim();FD.limit=300;fRender()};
+  $("fImp").onclick=function(){fClose();$("f_q").value=r[3];FD.page=1;fRender()};
+  $("fItm").onclick=function(){fClose();$("f_q").value=String(r[6]).split(",")[0].trim();FD.page=1;fRender()};
   if($("fAdd"))$("fAdd").onclick=function(){fClose();M.prefill={name:r[4]||r[6],type:"수입품 구매",supplier:r[3],maker:r[7]||"",makerCountry:r[9]||r[8]||"",cost:p?String(Math.round(p.usd*100)/100):"",cur:"USD",origin:r[9]||r[8]||"",features:r[6]||""};showTab("materials");mOpen("new")};
   var txt=await fGetLabel(r);if(FD.sel!==id||!$("fLbl"))return;
   $("fLbl").className="";$("fLbl").innerHTML=fLabelHtml(txt);
@@ -1538,14 +1562,16 @@ async function fPick(id){
   g.addEventListener("close",function(){FD.sel=null;Array.prototype.forEach.call(document.querySelectorAll("#f_list tbody tr.sel"),function(tr){tr.className=""})});
 })();
 (function(){
-  var t=null;$("f_q").addEventListener("input",function(){clearTimeout(t);t=setTimeout(function(){FD.limit=300;fRender()},200)});
-  ["f_se","f_cn","f_pd","f_cf"].forEach(function(i){$(i).addEventListener("change",function(){FD.limit=300;fRender()})});
+  var t=null;$("f_q").addEventListener("input",function(){clearTimeout(t);t=setTimeout(function(){FD.page=1;fRender()},200)});
+  ["f_se","f_cn","f_pd","f_cf"].forEach(function(i){$(i).addEventListener("change",function(){FD.page=1;fRender()})});
   Array.prototype.forEach.call(document.querySelectorAll("#s_sub .stab"),function(b){b.onclick=function(){sSub(b.getAttribute("data-sub"))}});
   $("f_xls").onclick=function(){
     if(!FD.rows){toast("데이터를 불러온 뒤 다시 눌러 주세요");return}
     var aoa=[["구분","수입업체","제품명","제품명(영문)","품목","제조업소","처리일자","수출국","제조국","추정HS","예상수입가 USD/kg","예상수입가 EUR/kg"]];
     fFiltered().forEach(function(r){var p=fPrice(r);aoa.push([SE_NM[r[1]],r[3],r[4],r[5],r[6],r[7],ymd(r[2]),r[8],r[9],r[10],p?Math.round(p.usd*100)/100:"",p&&p.eur!=null?Math.round(p.eur*100)/100:""])});
-    saveTable("식약처_수입신고_"+today(),aoa);
+    if(aoa.length<2){toast("검색 결과가 없습니다");return}
+    var qn=$("f_q").value.trim().replace(/\s+/g,"_").slice(0,40);
+    saveTable("식약처_수입신고_"+(qn?qn+"_":"")+today(),aoa);
   };
 })();
 
@@ -1617,6 +1643,16 @@ showTab(IS_GH?"search":(["search","materials","quotes","progress","orders","stoc
     if(tab==="search")subFood();
   }catch(e){clearTimeout(timer);$("loadnote").hidden=false}
 })();
+/* Apps Script 판: 데이터는 스프레드시트, 서류는 Drive — 머리말에 바로가기 */
+if(IS_GAS){(function(){
+  var sb=document.querySelector('#s_sub [data-sub="file"]');if(sb)sb.hidden=true;
+  var h=document.querySelector("header .sub");if(!h)return;
+  h.textContent="데이터는 Google 스프레드시트에, 서류(PDF)는 Google Drive에 저장됩니다. ";
+  function link(label,get){var a=document.createElement("a");a.href="#";a.textContent=label;a.style.marginRight="10px";
+    a.onclick=function(e){e.preventDefault();var w=window.open("about:blank","_blank");get().then(function(u){if(/^https:\/\//.test(u)){if(w)w.location.href=u;else window.open(u,"_blank")}else if(w)w.close()}).catch(function(){if(w)w.close();toast("열지 못했습니다")})};h.appendChild(a)}
+  if(window.GAS_DOCS_FOLDER)link("서류 폴더 열기",window.GAS_DOCS_FOLDER);
+  if(window.GAS_SHEET_URL)link("스프레드시트 열기",window.GAS_SHEET_URL);
+})()}
 /* 공개 GitHub 페이지: 사내 데이터 탭은 숨기고 수입신고 검색만 */
 if(IS_GH){(function(){
   Array.prototype.forEach.call(document.querySelectorAll("#tabs .tab"),function(b){if(b.getAttribute("data-tab")!=="search")b.hidden=true});
@@ -1624,7 +1660,7 @@ if(IS_GH){(function(){
   var ln=$("loadnote");if(ln){ln.hidden=true;ln.style.display="none"}
   var h=document.querySelector("header .sub");if(h)h.textContent="식약처 수입신고(건강기능식품·식품첨가물)와 예상수입가를 매일 아침 자동으로 갱신합니다.";
   var hd=document.querySelector("header");
-  if(hd){var lg=document.createElement("a");lg.className="btn";lg.textContent="직원 로그인";lg.href="https://claude.ai/artifact/f79db866-fefe-42f5-8011-82bf2b7d54b3";
-    lg.target="_blank";lg.rel="noopener";lg.style.textDecoration="none";lg.title="사내 직원 전용입니다. 권한이 있는 Claude 계정으로 로그인해야 열립니다.";hd.appendChild(lg)}
+  if(hd){var lg=document.createElement("a");lg.className="btn";lg.textContent="직원 로그인";lg.href="https://script.google.com/macros/s/AKfycbwLTHpQrBvwJl-36l5Qn7MvjZ9pIntYhrz-7U7PczPxBKUPsnn-bN8b2SsMzIhhORGl7A/exec";
+    lg.target="_blank";lg.rel="noopener";lg.style.textDecoration="none";lg.title="사내 직원 전용입니다. 권한이 있는 Google 계정으로 로그인해야 열립니다.";hd.appendChild(lg)}
 })()}
 })();
