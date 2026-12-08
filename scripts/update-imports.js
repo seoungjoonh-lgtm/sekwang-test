@@ -126,7 +126,9 @@ async function fetchTrade(hs6, strt, end) {
     const kg = +tag(it, "impWgt") || 0, usd = +tag(it, "impDlr") || 0;
     if (!kg && !usd) continue;
     agg.kg += kg; agg.usd += usd;
-    const c = (agg.by[cn] = agg.by[cn] || { kg: 0, usd: 0 }); c.kg += kg; c.usd += usd;
+    const ym0 = year.replace(".", "");
+    const c = (agg.by[cn] = agg.by[cn] || { kg: 0, usd: 0, m: {} }); c.kg += kg; c.usd += usd;
+    const cm = (c.m[ym0] = c.m[ym0] || [0, 0]); cm[0] += kg; cm[1] += usd;   // 국가별 월별 [kg, usd]
     const ym = year.replace(".", ""), mo = (agg.months[ym] = agg.months[ym] || { kg: 0, usd: 0 }); mo.kg += kg; mo.usd += usd;
   }
   return agg;

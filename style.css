@@ -106,3 +106,17 @@ label.chk{flex-direction:row;align-items:center;gap:6px;color:var(--fg);font-siz
 .lbl-full{white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;font-size:13px;line-height:1.6;margin:0;max-height:480px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:10px 12px}
 .lbl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
 mark{background:var(--warn-soft);color:inherit;padding:0 1px;border-radius:2px}
+.dlg{width:min(1000px,94vw);max-height:90vh;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:inherit;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.dlg::backdrop{background:rgba(15,23,30,.45)}
+.dlg .editor{border:0;border-radius:0}
+.dlg-head{position:sticky;top:0;z-index:1;background:var(--surface);border-bottom:1px solid var(--line);padding:14px 18px;display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+.dlg-head h2{font-size:17px;margin:0;overflow-wrap:anywhere}
+.dlg-body{padding:16px 18px 20px;display:flex;flex-direction:column;gap:20px}
+.dlg-body h3.sec-t{font-size:15px;margin:0 0 8px}
+.mini{width:100%;border-collapse:collapse;font-size:13px}
+.mini th,.mini td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.mini th:first-child,.mini td:first-child{text-align:left}
+.mini tr.hl td{background:var(--warn-soft);font-weight:500}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips span{font-family:var(--mono);font-size:12px;border:1px solid var(--line);border-radius:99px;padding:2px 9px}
+.chips span.cur{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}

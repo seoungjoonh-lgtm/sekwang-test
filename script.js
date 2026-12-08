@@ -931,11 +931,11 @@ function fRender(){
   var box=$("f_list");
   if(!res.length){emptyBox(box,"조건에 맞는 수입신고가 없습니다","기간을 늘리거나 다른 검색어로 찾아보세요.");return}
   var shown=res.slice(0,FD.limit);
-  drawTable(box,["구분","수입업체","제품명","제품명 (영문)","품목","제조업소","처리일자","국가","예상수입가 (kg당)"],shown.map(function(r){
+  drawTable(box,["구분","수입업체","제품명","제품명 (영문)","품목","제조업소","처리일자","국가 · 예상수입가 (kg당)"],shown.map(function(r){
     var p=fPrice(r);
-    return{id:r[0],cells:['<span class="pill '+(r[1]===0?"p-ok":"p-info")+'">'+(r[1]===0?"건기식":"첨가물")+'</span>','<b>'+esc(r[3])+'</b>',esc(r[4]),'<span class="mut">'+esc(r[5])+'</span>',esc(r[6]),esc(r[7]),'<span class="num">'+esc(ymd(r[2]))+'</span>',esc(r[8])+(r[9]&&r[9]!==r[8]?'<div class="mut">제조 '+esc(r[9])+'</div>':''),
-      p?'<span class="num">'+esc(money(p.usd,"$"))+'</span><div class="mut num">'+esc(money(p.eur,"€"))+'</div>':'<span class="mut">-</span>']};
-  }),fPick,FD.sel,1300);
+    return{id:r[0],cells:['<span class="pill '+(r[1]===0?"p-ok":"p-info")+'">'+(r[1]===0?"건기식":"첨가물")+'</span>','<b>'+esc(r[3])+'</b>',esc(r[4]),'<span class="mut">'+esc(r[5])+'</span>',esc(r[6]),esc(r[7]),'<span class="num">'+esc(ymd(r[2]))+'</span>',
+      '<div style="white-space:nowrap"><b>'+esc(r[8]||"-")+'</b>'+(p?' <span class="num">'+esc(money(p.usd,"$"))+'</span> <span class="mut num">'+esc(money(p.eur,"€"))+'</span>':' <span class="mut">가격 -</span>')+'</div>'+(r[9]&&r[9]!==r[8]?'<div class="mut">제조 '+esc(r[9])+'</div>':'')]};
+  }),fPick,FD.sel,1200);
   if(res.length>shown.length){
     var m=document.createElement("div");m.className="row";m.style.padding="10px 12px";
     m.innerHTML='<span class="mut">'+shown.length.toLocaleString("ko-KR")+' / '+res.length.toLocaleString("ko-KR")+'건 표시</span><button class="btn sm" type="button">300건 더 보기</button>';
@@ -970,25 +970,54 @@ async function fGetLabel(r){
   }
   var m=await FD.labels[day];return m[r[0]]||"";
 }
+function fMonthly(r){
+  var t=FD.trade&&FD.trade.hs&&FD.trade.hs[r[10]];
+  if(!t)return '<div class="mut">이 품목은 추정할 HS코드가 없어 월별 수입량을 보여줄 수 없습니다.</div>';
+  var c=t.by&&t.by[r[8]],cur=String(r[2]).slice(0,6),fx=FD.idx&&FD.idx.fx?FD.idx.fx.EUR:null;
+  if(!c||!c.m)return '<div class="mut">'+esc(r[8]||"이 국가")+'에서 HS '+esc(r[10])+'로 들어온 최근 12개월 수입 실적이 없습니다.</div>';
+  var ms=Object.keys(c.m).sort().reverse(),inRange=ms.indexOf(cur)>=0;
+  var h='<table class="mini"><thead><tr><th>월</th><th>수입량 (kg)</th><th>수입금액 (USD)</th><th>kg당 USD</th><th>kg당 EUR</th></tr></thead><tbody>'+ms.map(function(m){
+    var kg=c.m[m][0],usd=c.m[m][1],u=kg>0?usd/kg:null;
+    return '<tr'+(m===cur?' class="hl"':'')+'><td>'+m.slice(0,4)+'.'+m.slice(4)+(m===cur?' ◀ 이 신고':'')+'</td><td class="num">'+Math.round(kg).toLocaleString("ko-KR")+'</td><td class="num">'+Math.round(usd).toLocaleString("en-US")+'</td><td class="num">'+esc(u==null?"-":money(u,"$"))+'</td><td class="num">'+esc(u==null||fx==null?"-":money(u*fx,"€"))+'</td></tr>'}).join("")+
+    '<tr><td><b>12개월 합계</b></td><td class="num"><b>'+Math.round(c.kg).toLocaleString("ko-KR")+'</b></td><td class="num"><b>'+Math.round(c.usd).toLocaleString("en-US")+'</b></td><td class="num"><b>'+esc(c.kg>0?money(c.usd/c.kg,"$"):"-")+'</b></td><td class="num"><b>'+esc(c.kg>0&&fx!=null?money(c.usd/c.kg*fx,"€"):"-")+'</b></td></tr></tbody></table>';
+  return h+'<div class="mut" style="margin-top:6px">관세청 통계: HS '+esc(r[10].slice(0,4)+"."+r[10].slice(4))+' '+esc(t.name)+' 품목을 '+esc(r[8])+'에서 수입한 전체 물량입니다(이 수입업체만의 물량이 아닙니다).'+(inRange?'':' 이 신고가 처리된 '+cur.slice(0,4)+'.'+cur.slice(4)+' 통계는 아직 발표되지 않았습니다(매월 15일경 전월분 발표).')+'</div>';
+}
+function fHistory(r){
+  var same=FD.rows.filter(function(x){return x[3]===r[3]&&x[4]===r[4]}),cnt={};
+  same.forEach(function(x){cnt[x[2]]=(cnt[x[2]]||0)+1});
+  var days=Object.keys(cnt).sort().reverse(),imp=FD.rows.filter(function(x){return x[3]===r[3]}).length;
+  return '<div class="mut" style="margin-bottom:8px">'+esc(r[3])+'이(가) 이 제품을 받아 둔 기간 동안 <b>'+same.length+'회</b> 신고했습니다 (이 수입업체 전체 신고 '+imp.toLocaleString("ko-KR")+'건).</div><div class="chips">'+days.map(function(d){return '<span'+(d===r[2]?' class="cur"':'')+'>'+esc(ymd(d))+(cnt[d]>1?' ×'+cnt[d]:'')+'</span>'}).join("")+'</div>';
+}
+function fClose(){var g=$("f_dlg");if(g.open){try{g.close()}catch(e){g.removeAttribute("open")}}}
 async function fPick(id){
   var r=FD.rows.find(function(x){return x[0]===id});if(!r)return;FD.sel=id;
   Array.prototype.forEach.call(document.querySelectorAll("#f_list tbody tr"),function(tr){tr.className=tr.getAttribute("data-id")===id?"sel":""});
   var p=fPrice(r);
   var kv=[["구분",SE_NM[r[1]]],["수입업체",r[3]],["제품명",r[4]],["제품명 (영문)",r[5]],["품목",r[6]],["제조업소",r[7]],["처리일자",ymd(r[2])],["수출국",r[8]],["제조국",r[9]],
     ["예상수입가",p?money(p.usd,"$")+" / kg  ·  "+money(p.eur,"€")+" / kg":"추정할 HS코드가 없습니다"],
-    ["추정 근거",p?"HS "+p.hs.slice(0,4)+"."+p.hs.slice(4)+" "+p.name+" · "+p.src+" · 최근 12개월 "+Math.round(p.kg).toLocaleString("ko-KR")+"kg / $"+Math.round(p.total).toLocaleString("en-US"):""]].filter(function(x){return x[1]});
+    ["추정 근거",p?"HS "+p.hs.slice(0,4)+"."+p.hs.slice(4)+" "+p.name+" · "+p.src+" 최근 12개월 평균":""]].filter(function(x){return x[1]});
   var d=$("f_detail");
-  d.innerHTML='<div class="panel editor"><div class="row between"><h2>'+esc(r[4]||r[6])+' <span class="mut">'+esc(r[3])+'</span></h2><button class="btn" id="fClose" type="button">닫기</button></div><dl class="kv">'+kv.map(function(x){return '<dt>'+esc(x[0])+'</dt><dd>'+esc(x[1])+'</dd>'}).join("")+'</dl>'+
+  d.innerHTML='<div class="dlg-head"><h2>'+esc(r[4]||r[6])+' <span class="mut">'+esc(r[3])+'</span></h2><button class="btn" id="fClose" type="button">닫기 ✕</button></div>'+
+    '<div class="dlg-body"><dl class="kv">'+kv.map(function(x){return '<dt>'+esc(x[0])+'</dt><dd>'+esc(x[1])+'</dd>'}).join("")+'</dl>'+
     '<div class="row"><button class="btn" id="fImp" type="button">이 수입업체만 보기</button><button class="btn" id="fItm" type="button">같은 품목 보기</button>'+(canWrite&&db?'<button class="btn primary" id="fAdd" type="button">내 원료 리스트에 추가</button>':'')+'</div>'+
-    '<div><h2 style="font-size:15px;margin:0 0 10px">한글라벨 정보</h2><div id="fLbl" class="mut">한글라벨을 불러오는 중...</div></div></div>';
-  $("fClose").onclick=function(){FD.sel=null;d.textContent="";fRender()};
-  $("fImp").onclick=function(){$("f_q").value=r[3];FD.limit=300;fRender()};
-  $("fItm").onclick=function(){$("f_q").value=String(r[6]).split(",")[0].trim();FD.limit=300;fRender()};
-  if($("fAdd"))$("fAdd").onclick=function(){M.prefill={name:r[4]||r[6],type:"수입품 구매",supplier:r[3],maker:r[7]||"",makerCountry:r[9]||r[8]||"",cost:p?String(Math.round(p.usd*100)/100):"",cur:"USD",origin:r[9]||r[8]||"",features:r[6]||""};showTab("materials");mOpen("new")};
-  d.scrollIntoView({behavior:"smooth",block:"nearest"});
+    '<div><h3 class="sec-t">한글라벨 정보</h3><div id="fLbl" class="mut">한글라벨을 불러오는 중...</div></div>'+
+    '<div><h3 class="sec-t">같은 제품 수입 이력 (처리일자)</h3>'+fHistory(r)+'</div>'+
+    '<div><h3 class="sec-t">월별 수입량 · 수입가 ('+esc(r[8]||"-")+')</h3>'+fMonthly(r)+'</div></div>';
+  var g=$("f_dlg");
+  if(!g.open){if(g.showModal)g.showModal();else g.setAttribute("open","")}
+  d.scrollTop=0;g.scrollTop=0;
+  $("fClose").onclick=fClose;
+  $("fImp").onclick=function(){fClose();$("f_q").value=r[3];FD.limit=300;fRender()};
+  $("fItm").onclick=function(){fClose();$("f_q").value=String(r[6]).split(",")[0].trim();FD.limit=300;fRender()};
+  if($("fAdd"))$("fAdd").onclick=function(){fClose();M.prefill={name:r[4]||r[6],type:"수입품 구매",supplier:r[3],maker:r[7]||"",makerCountry:r[9]||r[8]||"",cost:p?String(Math.round(p.usd*100)/100):"",cur:"USD",origin:r[9]||r[8]||"",features:r[6]||""};showTab("materials");mOpen("new")};
   var txt=await fGetLabel(r);if(FD.sel!==id||!$("fLbl"))return;
   $("fLbl").className="";$("fLbl").innerHTML=fLabelHtml(txt);
 }
+(function(){
+  var g=$("f_dlg");
+  g.addEventListener("click",function(e){if(e.target===g)fClose()});
+  g.addEventListener("close",function(){FD.sel=null;Array.prototype.forEach.call(document.querySelectorAll("#f_list tbody tr.sel"),function(tr){tr.className=""})});
+})();
 (function(){
   var t=null;$("f_q").addEventListener("input",function(){clearTimeout(t);t=setTimeout(function(){FD.limit=300;fRender()},200)});
   ["f_se","f_cn","f_pd"].forEach(function(i){$(i).addEventListener("change",function(){FD.limit=300;fRender()})});
