@@ -893,7 +893,7 @@ async function fLoad(){
     rows.forEach(function(r){r.s=[r[3],r[4],r[5],r[6],r[7],r[8],r[9]].join(" ").toLowerCase()});
     rows.sort(function(a,b){return a[2]<b[2]?1:a[2]>b[2]?-1:0});
     var imf=null;try{var ti=await fetch(DATA_BASE+"impfood.json"+v);if(ti.ok)imf=await ti.json()}catch(e){}
-    FD.idx=idx;FD.trade=tr;FD.imp=imf;FD.rows=rows;
+    FD.idx=idx;FD.trade=tr;FD.imp=imf;FD.rows=rows;FD.id=buildIdent();
     var cc={};rows.forEach(function(r){if(r[8])cc[r[8]]=(cc[r[8]]||0)+1});
     $("f_cn").innerHTML='<option value="">국가 전체</option>'+Object.keys(cc).sort(function(a,b){return cc[b]-cc[a]}).map(function(c){return '<option value="'+esc(c)+'">'+esc(c)+' ('+cc[c].toLocaleString("ko-KR")+')</option>'}).join("");
     var up=new Date(idx.updatedAt);
@@ -905,7 +905,42 @@ async function fLoad(){
 }
 // 예상수입가 우선순위: ① 수입식품정보마루 품목×수출국 ② 같은 품목 전체 국가 ③ 관세청 HS 추정(참고)
 function fxEur(usd){return FD.idx&&FD.idx.fx&&usd!=null?usd*FD.idx.fx.EUR:null}
+// 고시형 건강기능식품: 월별 통계 + 그 달 신고업체로 업체별 수입단가 특정
+function isGosi(r){return r[1]===0&&!/\(제\s*\d{4}-\d+\s*호\)/.test(r[6])}
+function buildIdent(){
+  var cells={},ident={};if(!FD.imp||!FD.imp.items)return{cells:cells,ident:ident};
+  FD.rows.forEach(function(r){if(!isGosi(r))return;var k=r[6]+"|"+r[8]+"|"+String(r[2]).slice(0,6);var c=cells[k]=cells[k]||{imps:{},n:0};c.n++;c.imps[r[3]]=(c.imps[r[3]]||0)+1});
+  function put(imp,it,cn,ym,kg,usd,how){var k=imp+"|"+it+"|"+cn;(ident[k]=ident[k]||{})[ym]={kg:kg,usd:usd,how:how}}
+  var seenPair={};
+  Object.keys(cells).forEach(function(k){var p=k.split("|");seenPair[p[0]+"|"+p[1]]=1});
+  Object.keys(seenPair).forEach(function(pk){
+    var p=pk.split("|"),it=p[0],cn=p[1],st=FD.imp.items[it]&&FD.imp.items[it][cn];if(!st||!st.m)return;
+    var visKg=0,visUsd=0,hidden=[];
+    Object.keys(st.m).forEach(function(ym){
+      var kg=st.m[ym][0],usd=st.m[ym][1],cell=cells[it+"|"+cn+"|"+ym],imps=cell?Object.keys(cell.imps):[];
+      if(usd!=null){visKg+=kg;visUsd+=usd;if(imps.length===1&&kg>0)put(imps[0],it,cn,ym,kg,usd,"단독 수입 (월 통계 공개)")}
+      else hidden.push({ym:ym,kg:kg,imps:imps});
+    });
+    // 가려진 달 역산: 12개월 합계 금액이 모든 물량에 대해 공개된 경우만
+    if(!hidden.length||!(st.kgUsd>=st.kg*0.999)||!(st.usd>0))return;
+    var resKg=st.kg-visKg,resUsd=st.usd-visUsd;if(!(resKg>0&&resUsd>0))return;
+    var who={},ok=true;hidden.forEach(function(h){if(h.imps.length!==1)ok=false;else who[h.imps[0]]=1});
+    if(!ok)return;var names=Object.keys(who);
+    hidden.forEach(function(h){put(h.imps[0],it,cn,h.ym,h.kg,h.kg*resUsd/resKg,names.length===1?"단독 수입 (비공개 달 역산)":"비공개 달 역산 평균 ("+names.length+"개 업체)")});
+  });
+  return{cells:cells,ident:ident};
+}
+function fIdent(r){
+  if(!FD.id||!isGosi(r))return null;
+  var m=FD.id.ident[r[3]+"|"+r[6]+"|"+r[8]];if(!m)return null;
+  var ym=String(r[2]).slice(0,6),x=m[ym];
+  if(x&&x.kg>0)return{usd:x.usd/x.kg,eur:fxEur(x.usd/x.kg),basis:x.how.indexOf("평균")>=0?"idAvg":"id",label:r[3]+" "+ym.slice(0,4)+"."+ym.slice(4)+" 수입분 · "+x.how,kg:x.kg,total:x.usd};
+  var kg=0,usd=0,n=0;Object.keys(m).forEach(function(k){if(m[k].how.indexOf("평균")<0){kg+=m[k].kg;usd+=m[k].usd;n++}});
+  if(kg>0)return{usd:usd/kg,eur:fxEur(usd/kg),basis:"idOther",label:r[3]+" 의 다른 달 확인 단가 평균 ("+n+"개월)",kg:kg,total:usd};
+  return null;
+}
 function fPrice(r){
+  var idp=fIdent(r);if(idp)return idp;
   var it=FD.imp&&FD.imp.items&&FD.imp.items[r[6]];
   if(it){
     var c=it[r[8]];
@@ -943,7 +978,7 @@ function fRender(){
   drawTable(box,["구분","수입업체","제품명","제품명 (영문)","품목","제조업소","처리일자","국가 · 예상수입가 (kg당)"],shown.map(function(r){
     var p=fPrice(r);
     return{id:r[0],cells:['<span class="pill '+(r[1]===0?"p-ok":"p-info")+'">'+(r[1]===0?"건기식":"첨가물")+'</span>','<b>'+esc(r[3])+'</b>',esc(r[4]),'<span class="mut">'+esc(r[5])+'</span>',esc(r[6]),esc(r[7]),'<span class="num">'+esc(ymd(r[2]))+'</span>',
-      '<div style="white-space:nowrap"><b>'+esc(r[8]||"-")+'</b>'+(p?' <span class="num"'+(p.basis==="hs"?' style="color:var(--muted)" title="참고값: 관세청 HS 평균"':'')+'>'+(p.basis==="hs"?"≈":"")+esc(money(p.usd,"$"))+'</span> <span class="mut num">'+esc(money(p.eur,"€"))+'</span>':' <span class="mut">가격 -</span>')+'</div>'+(r[9]&&r[9]!==r[8]?'<div class="mut">제조 '+esc(r[9])+'</div>':'')]};
+      '<div style="white-space:nowrap"><b>'+esc(r[8]||"-")+'</b>'+(p?' <span class="num"'+(p.basis==="hs"?' style="color:var(--muted)" title="참고값: 관세청 HS 평균"':'')+'>'+(p.basis==="hs"?"≈":"")+esc(money(p.usd,"$"))+'</span> <span class="mut num">'+esc(money(p.eur,"€"))+'</span>'+(p.basis==="id"?' <span class="pill p-ok" title="'+esc(p.label)+'">업체 확정</span>':p.basis==="idOther"||p.basis==="idAvg"?' <span class="pill p-info" title="'+esc(p.label)+'">업체 실적</span>':''):' <span class="mut">가격 -</span>')+'</div>'+(r[9]&&r[9]!==r[8]?'<div class="mut">제조 '+esc(r[9])+'</div>':'')]};
   }),fPick,FD.sel,1200);
   if(res.length>shown.length){
     var m=document.createElement("div");m.className="row";m.style.padding="10px 12px";
@@ -979,13 +1014,30 @@ async function fGetLabel(r){
   }
   var m=await FD.labels[day];return m[r[0]]||"";
 }
+function fImpCell(r,ym){
+  if(!FD.id||!isGosi(r))return "";
+  var cell=FD.id.cells[r[6]+"|"+r[8]+"|"+ym];if(!cell)return '<span class="mut">신고 목록 없음</span>';
+  return Object.keys(cell.imps).map(function(n){var id=FD.id.ident[n+"|"+r[6]+"|"+r[8]],x=id&&id[ym];
+    return '<span'+(n===r[3]?' style="font-weight:700"':'')+'>'+esc(n)+' '+cell.imps[n]+'건'+(x?' <span class="pill '+(x.how.indexOf("평균")>=0?"p-info":"p-ok")+'" title="'+esc(x.how)+'">'+esc(money(x.usd/x.kg,"$"))+'</span>':'')+'</span>'}).join(", ");
+}
+function fIdentTable(r){
+  if(!FD.id||!isGosi(r))return '<div class="mut">업체별 단가 특정은 고시형 건강기능식품에만 적용합니다.</div>';
+  var pre="|"+r[6]+"|"+r[8],list=[];
+  Object.keys(FD.id.ident).forEach(function(k){if(k.slice(-pre.length)!==pre)return;var n=k.slice(0,k.length-pre.length),m=FD.id.ident[k];
+    Object.keys(m).forEach(function(ym){list.push({n:n,ym:ym,kg:m[ym].kg,usd:m[ym].usd,how:m[ym].how})})});
+  if(!list.length)return '<div class="mut">이 품목·수출국에서 단가가 특정된 업체가 없습니다. (그 달 신고업체가 여러 곳이거나, 신고 1건이라 금액이 비공개인 달만 있는 경우)</div>';
+  list.sort(function(a,b){return a.n===b.n?(a.ym<b.ym?1:-1):(a.n===r[3]?-1:b.n===r[3]?1:a.n<b.n?-1:1)});
+  return '<table class="mini"><thead><tr><th>수입업체</th><th>월</th><th>수입량 (kg)</th><th>금액 (USD)</th><th>kg당 USD</th><th>kg당 EUR</th><th style="text-align:left">특정 방법</th></tr></thead><tbody>'+list.map(function(x){var u=x.usd/x.kg;
+    return '<tr'+(x.n===r[3]?' class="hl"':'')+'><td>'+esc(x.n)+'</td><td>'+x.ym.slice(0,4)+"."+x.ym.slice(4)+'</td><td class="num">'+Math.round(x.kg).toLocaleString("ko-KR")+'</td><td class="num">'+Math.round(x.usd).toLocaleString("en-US")+'</td><td class="num"><b>'+esc(money(u,"$"))+'</b></td><td class="num">'+esc(money(fxEur(u),"€"))+'</td><td style="text-align:left" class="mut">'+esc(x.how)+'</td></tr>'}).join("")+'</tbody></table>'+
+    '<div class="mut" style="margin-top:6px">그 달 이 품목을 이 나라에서 들여온 업체가 한 곳뿐이면 그 달 통계 금액이 곧 그 업체의 수입가입니다. 신고가 1건인 달은 금액이 비공개라, 12개월 합계에서 공개된 달을 뺀 나머지로 역산했습니다. 통계의 월 기준과 신고 처리일자가 어긋나는 경우 드물게 다른 업체 물량이 섞일 수 있습니다.</div>';
+}
 function fMonthlyImp(r){
   var it=FD.imp&&FD.imp.items&&FD.imp.items[r[6]],c=it&&it[r[8]];if(!c||!c.m)return null;
   var cur=String(r[2]).slice(0,6),ms=Object.keys(c.m).sort().reverse();
-  var h='<table class="mini"><thead><tr><th>월</th><th>수입량 (kg)</th><th>수입금액 (USD)</th><th>kg당 USD</th><th>kg당 EUR</th></tr></thead><tbody>'+ms.map(function(m){
+  var h='<table class="mini"><thead><tr><th>월</th><th>수입량 (kg)</th><th>수입금액 (USD)</th><th>kg당 USD</th><th>kg당 EUR</th><th>그 달 신고업체 (고시형)</th></tr></thead><tbody>'+ms.map(function(m){
     var kg=c.m[m][0],usd=c.m[m][1],u=usd!=null&&kg>0?usd/kg:null;
-    return '<tr'+(m===cur?' class="hl"':'')+'><td>'+m.slice(0,4)+'.'+m.slice(4)+(m===cur?' ◀ 이 신고':'')+'</td><td class="num">'+Math.round(kg).toLocaleString("ko-KR")+'</td><td class="num">'+(usd==null?'<span class="mut">비공개</span>':Math.round(usd).toLocaleString("en-US"))+'</td><td class="num">'+esc(u==null?"-":money(u,"$"))+'</td><td class="num">'+esc(u==null?"-":money(fxEur(u),"€"))+'</td></tr>'}).join("")+
-    '<tr><td><b>12개월 합계</b></td><td class="num"><b>'+Math.round(c.kg).toLocaleString("ko-KR")+'</b></td><td class="num"><b>'+(c.usd?Math.round(c.usd).toLocaleString("en-US"):"비공개")+'</b></td><td class="num"><b>'+esc(c.kgUsd>0?money(c.usd/c.kgUsd,"$"):"-")+'</b></td><td class="num"><b>'+esc(c.kgUsd>0?money(fxEur(c.usd/c.kgUsd),"€"):"-")+'</b></td></tr></tbody></table>';
+    return '<tr'+(m===cur?' class="hl"':'')+'><td>'+m.slice(0,4)+'.'+m.slice(4)+(m===cur?' ◀ 이 신고':'')+'</td><td class="num">'+Math.round(kg).toLocaleString("ko-KR")+'</td><td class="num">'+(usd==null?'<span class="mut">비공개</span>':Math.round(usd).toLocaleString("en-US"))+'</td><td class="num">'+esc(u==null?"-":money(u,"$"))+'</td><td class="num">'+esc(u==null?"-":money(fxEur(u),"€"))+'</td><td style="text-align:left;white-space:normal">'+fImpCell(r,m)+'</td></tr>'}).join("")+
+    '<tr><td><b>12개월 합계</b></td><td class="num"><b>'+Math.round(c.kg).toLocaleString("ko-KR")+'</b></td><td class="num"><b>'+(c.usd?Math.round(c.usd).toLocaleString("en-US"):"비공개")+'</b></td><td class="num"><b>'+esc(c.kgUsd>0?money(c.usd/c.kgUsd,"$"):"-")+'</b></td><td class="num"><b>'+esc(c.kgUsd>0?money(fxEur(c.usd/c.kgUsd),"€"):"-")+'</b></td><td></td></tr></tbody></table>';
   return h+'<div class="mut" style="margin-top:6px">수입식품정보마루 통계: '+esc(r[6])+' 품목을 '+esc(r[8])+'에서 들여온 모든 수입업체의 합계입니다. 수입업체가 적은 달은 금액이 공개되지 않아 "비공개"로 표시되며, 합계 단가는 금액이 공개된 물량만으로 계산했습니다.</div>';
 }
 function fMonthly(r){
@@ -1021,6 +1073,7 @@ async function fPick(id){
     '<div class="row"><button class="btn" id="fImp" type="button">이 수입업체만 보기</button><button class="btn" id="fItm" type="button">같은 품목 보기</button>'+(canWrite&&db?'<button class="btn primary" id="fAdd" type="button">내 원료 리스트에 추가</button>':'')+'</div>'+
     '<div><h3 class="sec-t">한글라벨 정보</h3><div id="fLbl" class="mut">한글라벨을 불러오는 중...</div></div>'+
     '<div><h3 class="sec-t">같은 제품 수입 이력 (처리일자)</h3>'+fHistory(r)+'</div>'+
+    '<div><h3 class="sec-t">업체별 확인된 수입단가 ('+esc(r[6])+' · '+esc(r[8]||"-")+')</h3>'+fIdentTable(r)+'</div>'+
     '<div><h3 class="sec-t">월별 수입량 · 수입가 ('+esc(r[8]||"-")+')</h3>'+fMonthly(r)+'</div></div>';
   var g=$("f_dlg");
   if(!g.open){if(g.showModal)g.showModal();else g.setAttribute("open","")}
