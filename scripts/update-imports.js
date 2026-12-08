@@ -118,7 +118,7 @@ async function fetchTrade(hs6, strt, end) {
   const code = (xml.match(/<resultCode>(.*?)<\/resultCode>/) || [])[1];
   if (code && code !== "00") throw new Error("관세청 API " + code);
   const tag = (s, n) => ((s.match(new RegExp("<" + n + ">([\\s\\S]*?)</" + n + ">")) || [])[1] || "").trim();
-  const agg = { kg: 0, usd: 0, by: {}, months: {} };
+  const agg = { kg: 0, usd: 0, by: {}, months: {}, h10: {} };
   for (const it of xml.match(/<item>[\s\S]*?<\/item>/g) || []) {
     const year = tag(it, "year"), hs = tag(it, "hsCd"), cn = tag(it, "statCdCntnKor1");
     if (year === "총계" || hs === "-" || !cn || cn === "-") continue;
@@ -129,6 +129,8 @@ async function fetchTrade(hs6, strt, end) {
     const ym0 = year.replace(".", "");
     const c = (agg.by[cn] = agg.by[cn] || { kg: 0, usd: 0, m: {} }); c.kg += kg; c.usd += usd;
     const cm = (c.m[ym0] = c.m[ym0] || [0, 0]); cm[0] += kg; cm[1] += usd;   // 국가별 월별 [kg, usd]
+    const h10 = hs.replace(/D/g, ""), hh = (agg.h10[h10] = agg.h10[h10] || { name: tag(it, "statKor"), by: {} });   // HSK 10단위 국가별 [kg, usd]
+    const hc = (hh.by[cn] = hh.by[cn] || [0, 0]); hc[0] += kg; hc[1] += usd;
     const ym = year.replace(".", ""), mo = (agg.months[ym] = agg.months[ym] || { kg: 0, usd: 0 }); mo.kg += kg; mo.usd += usd;
   }
   return agg;
@@ -175,7 +177,7 @@ async function fx() {
   for (const hs of Array.from(hsSet).sort()) {
     try {
       const a = await fetchTrade(hs, trade.from, trade.to);
-      trade.hs[hs] = { name: ruleName[hs] || "", kg: a.kg, usd: a.usd, by: a.by, months: a.months };
+      trade.hs[hs] = { name: ruleName[hs] || "", kg: a.kg, usd: a.usd, by: a.by, months: a.months, h10: a.h10 };
       console.log(`  관세청 HS ${hs}: ${Object.keys(a.by).length}개국, ${Math.round(a.kg)}kg, $${Math.round(a.usd)}`);
     } catch (e) { console.error("  관세청 실패", hs, e.message); }
     await sleep(300);
