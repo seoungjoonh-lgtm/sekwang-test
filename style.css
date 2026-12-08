@@ -89,6 +89,7 @@ label.chk{flex-direction:row;align-items:center;gap:6px;color:var(--fg);font-siz
 .docs{display:flex;flex-direction:column;gap:6px}
 .doc{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:6px;padding:8px 10px}
 .doc a{color:var(--accent);word-break:break-all}
+.doc a[draggable=true]{cursor:grab}
 .sum{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px}
 .sum span b{font-family:var(--mono);font-weight:500}
 .actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;border-top:1px solid var(--line);padding-top:14px}
@@ -97,3 +98,11 @@ label.chk{flex-direction:row;align-items:center;gap:6px;color:var(--fg);font-siz
 .kv dd{margin:0;overflow-wrap:anywhere}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:8px 16px;border-radius:6px;font-size:13px;z-index:20;max-width:90vw}
 @media (max-width:640px){.qh{display:none}.ctr{grid-template-columns:1fr 1fr}.pay{grid-template-columns:1fr 1fr}.pay input[type=date]{grid-column:1/-1}.qi{grid-template-columns:1fr 1fr}.qi .qm{grid-column:1/-1}}
+.stack{display:flex;flex-direction:column;gap:16px}
+.stack[hidden]{display:none}
+.lbl-box{border:1px solid var(--line);border-radius:6px;padding:10px 12px;background:var(--bg)}
+.lbl-box h3{font-size:13px;margin:0 0 6px;color:var(--accent)}
+.lbl-box p{margin:0 0 4px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+.lbl-full{white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;font-size:13px;line-height:1.6;margin:0;max-height:480px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+.lbl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+mark{background:var(--warn-soft);color:inherit;padding:0 1px;border-radius:2px}

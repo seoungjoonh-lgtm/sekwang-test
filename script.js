@@ -187,6 +187,19 @@ function mountBundle(box,ctx,persist,draw){
   box.appendChild(wrap);
 }
 
+var OBJURLS={};
+function mimeOf(name){var x=(String(name).match(/\.([a-z0-9]+)$/i)||[])[1];x=x?x.toLowerCase():"";
+  return {pdf:"application/pdf",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",xls:"application/vnd.ms-excel",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",doc:"application/msword",csv:"text/csv",txt:"text/plain",zip:"application/zip"}[x]||"application/octet-stream"}
+// 링크를 Outlook·바탕화면·탐색기로 끌어다 놓으면 파일로 떨어지게 함 (Chrome·Edge 지원)
+function makeDraggable(a,d){
+  a.draggable=true;a.title="Outlook 메일 창이나 바탕화면으로 끌어다 놓으면 파일로 첨부됩니다";
+  function prep(){if(OBJURLS[d.url])return;getBlob(d).then(function(b){var mt=b.type||mimeOf(d.name);OBJURLS[d.url]=URL.createObjectURL(b.type?b:new Blob([b],{type:mt}))}).catch(function(){})}
+  a.addEventListener("mouseenter",prep);a.addEventListener("pointerdown",prep);a.addEventListener("focus",prep);
+  a.addEventListener("dragstart",function(e){
+    var url=OBJURLS[d.url]||new URL(d.url,location.href).href,name=String(d.name||"file").replace(/:/g,"_");
+    try{e.dataTransfer.effectAllowed="copy";e.dataTransfer.setData("DownloadURL",mimeOf(name)+":"+name+":"+url)}catch(err){}
+  });
+}
 function mountDocs(box,ctx){
   box.textContent="";
   var list=document.createElement("div");list.className="docs";box.appendChild(list);
@@ -197,7 +210,7 @@ function mountDocs(box,ctx){
     docs.forEach(function(d,idx){
       var r=document.createElement("div");r.className="doc";var left=document.createElement("div");
       var pill=document.createElement("span");pill.className="pill p-info";pill.textContent=d.type||"기타";
-      var a=document.createElement("a");a.textContent=" "+d.name;if(/^\/_blob\//.test(d.url||"")){a.href=d.url;a.target="_blank";a.rel="noopener"}
+      var a=document.createElement("a");a.textContent=" "+d.name;if(/^\/_blob\//.test(d.url||"")){a.href=d.url;a.target="_blank";a.rel="noopener";makeDraggable(a,d)}
       var dt=document.createElement("span");dt.className="mut";dt.textContent="  "+(d.at||"");
       left.appendChild(pill);left.appendChild(a);left.appendChild(dt);r.appendChild(left);
       if(canWrite){var b=document.createElement("button");b.className="btn sm";b.type="button";b.textContent="목록에서 제거";
@@ -854,12 +867,146 @@ function subFood(){
   db.doc("meta/foodimports").onSnapshot(function(s){S.foodMeta=s.exists?s.data():null;if(tab==="search")sRender()},function(){});
 }
 
+/* ---------- ① 식약처 수입신고 (GitHub Actions가 매일 갱신하는 data/ 폴더) ---------- */
+// 행: [id, 구분(0 건기식/1 첨가물), 처리일자, 수입업체, 제품명, 제품명영문, 품목, 제조업소, 수출국, 제조국, HS6, 라벨유무]
+var DATA_BASE=/\.github\.io$/.test(location.hostname)?"data/":"https://seoungjoonh-lgtm.github.io/sekwang-test/data/";
+var SE_NM=["건강기능식품","식품첨가물"];
+var FD={rows:null,loading:false,idx:null,trade:null,sel:null,limit:300,sub:"mfds",labels:{}};
+function ymd(s){s=String(s||"");return s.length===8?s.slice(0,4)+"-"+s.slice(4,6)+"-"+s.slice(6):s}
+function sSub(s){
+  FD.sub=s;
+  Array.prototype.forEach.call(document.querySelectorAll("#s_sub .stab"),function(b){b.setAttribute("aria-selected",b.getAttribute("data-sub")===s?"true":"false")});
+  $("s_mfds").hidden=s!=="mfds";$("s_file").hidden=s!=="file";
+  if(s==="mfds")fLoad();else{subFood();sRender()}
+}
+async function fLoad(){
+  if(FD.rows){fRender();return}
+  if(FD.loading)return;FD.loading=true;
+  emptyBox($("f_list"),"수입신고 데이터를 불러오는 중입니다","처음 열 때 몇 초 걸릴 수 있습니다.");
+  try{
+    var ir=await fetch(DATA_BASE+"mfds/index.json",{cache:"no-cache"});
+    if(!ir.ok)throw new Error("noidx");
+    var idx=await ir.json(),v="?v="+encodeURIComponent(idx.updatedAt||"");
+    var parts=await Promise.all(idx.months.map(function(m){return fetch(DATA_BASE+"mfds/list-"+m+".json"+v).then(function(r){return r.ok?r.json():[]}).catch(function(){return []})}));
+    var tr=null;try{var t=await fetch(DATA_BASE+"trade.json"+v);if(t.ok)tr=await t.json()}catch(e){}
+    var rows=[].concat.apply([],parts);
+    rows.forEach(function(r){r.s=[r[3],r[4],r[5],r[6],r[7],r[8],r[9]].join(" ").toLowerCase()});
+    rows.sort(function(a,b){return a[2]<b[2]?1:a[2]>b[2]?-1:0});
+    FD.idx=idx;FD.trade=tr;FD.rows=rows;
+    var cc={};rows.forEach(function(r){if(r[8])cc[r[8]]=(cc[r[8]]||0)+1});
+    $("f_cn").innerHTML='<option value="">국가 전체</option>'+Object.keys(cc).sort(function(a,b){return cc[b]-cc[a]}).map(function(c){return '<option value="'+esc(c)+'">'+esc(c)+' ('+cc[c].toLocaleString("ko-KR")+')</option>'}).join("");
+    var up=new Date(idx.updatedAt);
+    $("f_note").textContent="출처: 식품의약품안전처 수입식품 수입신고별 한글표시사항 · 관세청 품목별 국가별 수출입실적"+(tr?" ("+tr.from.slice(0,4)+"."+tr.from.slice(4)+"~"+tr.to.slice(0,4)+"."+tr.to.slice(4)+")":"")+(idx.fx?" · 환율 1 USD = "+idx.fx.EUR+" EUR ("+idx.fx.date+")":"")+" · 마지막 갱신 "+(isNaN(up)?"-":up.toLocaleString("ko-KR"))+". 예상수입가는 품목으로 추정한 HS코드의 수출국별 최근 12개월 평균 kg당 수입가(관세 포함 전 과세가격)로, 실제 거래가와 다를 수 있습니다.";
+    fRender();
+  }catch(e){
+    emptyBox($("f_list"),"아직 받은 수입신고 데이터가 없습니다","매일 아침 6시에 자동으로 받아 옵니다. 첫 수집이 끝나면 이곳에 나타납니다.");
+  }finally{FD.loading=false}
+}
+function fPrice(r){
+  var t=FD.trade&&FD.trade.hs&&FD.trade.hs[r[10]];if(!t)return null;
+  var c=t.by&&t.by[r[8]],src=r[8];
+  if(!(c&&c.kg>=100&&c.usd>0)){c=t;src="전체 국가 평균"}
+  if(!(c.kg>0&&c.usd>0))return null;
+  var usd=c.usd/c.kg,eur=FD.idx&&FD.idx.fx?usd*FD.idx.fx.EUR:null;
+  return{usd:usd,eur:eur,src:src,hs:r[10],name:t.name,kg:c.kg,total:c.usd};
+}
+function money(v,sym){return v==null?"-":sym+v.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})}
+function fFiltered(){
+  var q=$("f_q").value.trim().toLowerCase().split(/\s+/).filter(Boolean),se=$("f_se").value,cn=$("f_cn").value,pd=+$("f_pd").value;
+  var cut="";if(pd>0){var d=new Date(Date.now()+9*3600e3);d.setUTCMonth(d.getUTCMonth()-pd);cut=d.toISOString().slice(0,10).replace(/-/g,"")}
+  return FD.rows.filter(function(r){
+    if(se!==""&&String(r[1])!==se)return false;
+    if(cn&&r[8]!==cn)return false;
+    if(cut&&r[2]<cut)return false;
+    return q.every(function(t){return r.s.indexOf(t)>=0});
+  });
+}
+function fRender(){
+  if(!FD.rows)return;
+  var res=fFiltered(),st=$("f_stats");st.textContent="";
+  var hf=res.filter(function(r){return r[1]===0}).length;
+  var pr=res.map(fPrice).filter(Boolean).map(function(p){return p.usd});
+  [["받아 둔 수입신고",FD.rows.length.toLocaleString("ko-KR")+"건"],["검색 결과",res.length.toLocaleString("ko-KR")+"건"],["건강기능식품 / 식품첨가물",hf.toLocaleString("ko-KR")+" / "+(res.length-hf).toLocaleString("ko-KR")],["예상수입가 범위 (USD/kg)",pr.length?money(Math.min.apply(null,pr),"$")+" ~ "+money(Math.max.apply(null,pr),"$"):"-"]].forEach(function(x){
+    var d=document.createElement("div");d.className="stat";d.innerHTML='<div class="k">'+esc(x[0])+'</div><div class="v">'+esc(x[1])+'</div>';st.appendChild(d)});
+  var box=$("f_list");
+  if(!res.length){emptyBox(box,"조건에 맞는 수입신고가 없습니다","기간을 늘리거나 다른 검색어로 찾아보세요.");return}
+  var shown=res.slice(0,FD.limit);
+  drawTable(box,["구분","수입업체","제품명","제품명 (영문)","품목","제조업소","처리일자","국가","예상수입가 (kg당)"],shown.map(function(r){
+    var p=fPrice(r);
+    return{id:r[0],cells:['<span class="pill '+(r[1]===0?"p-ok":"p-info")+'">'+(r[1]===0?"건기식":"첨가물")+'</span>','<b>'+esc(r[3])+'</b>',esc(r[4]),'<span class="mut">'+esc(r[5])+'</span>',esc(r[6]),esc(r[7]),'<span class="num">'+esc(ymd(r[2]))+'</span>',esc(r[8])+(r[9]&&r[9]!==r[8]?'<div class="mut">제조 '+esc(r[9])+'</div>':''),
+      p?'<span class="num">'+esc(money(p.usd,"$"))+'</span><div class="mut num">'+esc(money(p.eur,"€"))+'</div>':'<span class="mut">-</span>']};
+  }),fPick,FD.sel,1300);
+  if(res.length>shown.length){
+    var m=document.createElement("div");m.className="row";m.style.padding="10px 12px";
+    m.innerHTML='<span class="mut">'+shown.length.toLocaleString("ko-KR")+' / '+res.length.toLocaleString("ko-KR")+'건 표시</span><button class="btn sm" type="button">300건 더 보기</button>';
+    m.querySelector("button").onclick=function(){FD.limit+=300;fRender()};box.appendChild(m);
+  }
+}
+function labelFields(txt){
+  var lines=String(txt||"").split("\n"),fields=[],cur=null;
+  lines.forEach(function(l){
+    var m=l.match(/^\s*([^:：\n]{1,24}?)\s*[:：]\s*(.*)$/);
+    if(m&&!/^\s/.test(l)){cur={k:m[1].trim(),v:m[2]};fields.push(cur)}
+    else if(cur&&l.trim())cur.v+="\n"+l.trim();
+    else if(l.trim()){cur={k:"",v:l.trim()};fields.push(cur)}
+  });
+  return fields;
+}
+var PHONE=/(\+?82[-\s]?)?0\d{1,2}[-)\s.]?\d{3,4}[-\s.]?\d{4}|1[5-9]\d{2}[-\s]?\d{4}/g;
+function fLabelHtml(txt){
+  if(!txt)return '<div class="mut">이 수입신고에는 한글표시사항이 등록되어 있지 않습니다.</div>';
+  var f=labelFields(txt);
+  var ing=f.filter(function(x){return /원재료|원료|함량|배합|성분|첨가물명|지표/.test(x.k)});
+  var imp=f.filter(function(x){return /수입|판매|소재지|주소|전화|연락|고객|반품|교환|tel|제조원|제조업체/i.test(x.k)||new RegExp(PHONE.source).test(x.v)});
+  function box(title,arr,empty){return '<div class="lbl-box"><h3>'+title+'</h3>'+(arr.length?arr.map(function(x){return '<p>'+(x.k?'<b>'+esc(x.k)+'</b> : ':'')+esc(x.v).replace(PHONE,function(s){return '<mark>'+s+'</mark>'})+'</p>'}).join(""):'<p class="mut">'+empty+'</p>')+'</div>'}
+  return '<div class="lbl-grid">'+box("원재료 · 배합비",ing,"라벨에서 원재료 항목을 찾지 못했습니다. 아래 전문을 확인하세요.")+box("수입업소 · 연락처",imp,"라벨에서 연락처 항목을 찾지 못했습니다. 아래 전문을 확인하세요.")+'</div>'+
+    '<details open><summary class="mut" style="cursor:pointer;margin:10px 0 6px">한글표시사항 전문</summary><pre class="lbl-full">'+esc(txt).replace(PHONE,function(s){return '<mark>'+s+'</mark>'})+'</pre></details>';
+}
+async function fGetLabel(r){
+  if(!r[11])return "";
+  var day=r[2];
+  if(!FD.labels[day]){
+    FD.labels[day]=fetch(DATA_BASE+"mfds/label/"+day+".json?v="+encodeURIComponent((FD.idx&&FD.idx.updatedAt)||"")).then(function(x){return x.ok?x.json():{}}).catch(function(){delete FD.labels[day];return {}});
+  }
+  var m=await FD.labels[day];return m[r[0]]||"";
+}
+async function fPick(id){
+  var r=FD.rows.find(function(x){return x[0]===id});if(!r)return;FD.sel=id;
+  Array.prototype.forEach.call(document.querySelectorAll("#f_list tbody tr"),function(tr){tr.className=tr.getAttribute("data-id")===id?"sel":""});
+  var p=fPrice(r);
+  var kv=[["구분",SE_NM[r[1]]],["수입업체",r[3]],["제품명",r[4]],["제품명 (영문)",r[5]],["품목",r[6]],["제조업소",r[7]],["처리일자",ymd(r[2])],["수출국",r[8]],["제조국",r[9]],
+    ["예상수입가",p?money(p.usd,"$")+" / kg  ·  "+money(p.eur,"€")+" / kg":"추정할 HS코드가 없습니다"],
+    ["추정 근거",p?"HS "+p.hs.slice(0,4)+"."+p.hs.slice(4)+" "+p.name+" · "+p.src+" · 최근 12개월 "+Math.round(p.kg).toLocaleString("ko-KR")+"kg / $"+Math.round(p.total).toLocaleString("en-US"):""]].filter(function(x){return x[1]});
+  var d=$("f_detail");
+  d.innerHTML='<div class="panel editor"><div class="row between"><h2>'+esc(r[4]||r[6])+' <span class="mut">'+esc(r[3])+'</span></h2><button class="btn" id="fClose" type="button">닫기</button></div><dl class="kv">'+kv.map(function(x){return '<dt>'+esc(x[0])+'</dt><dd>'+esc(x[1])+'</dd>'}).join("")+'</dl>'+
+    '<div class="row"><button class="btn" id="fImp" type="button">이 수입업체만 보기</button><button class="btn" id="fItm" type="button">같은 품목 보기</button>'+(canWrite&&db?'<button class="btn primary" id="fAdd" type="button">내 원료 리스트에 추가</button>':'')+'</div>'+
+    '<div><h2 style="font-size:15px;margin:0 0 10px">한글라벨 정보</h2><div id="fLbl" class="mut">한글라벨을 불러오는 중...</div></div></div>';
+  $("fClose").onclick=function(){FD.sel=null;d.textContent="";fRender()};
+  $("fImp").onclick=function(){$("f_q").value=r[3];FD.limit=300;fRender()};
+  $("fItm").onclick=function(){$("f_q").value=String(r[6]).split(",")[0].trim();FD.limit=300;fRender()};
+  if($("fAdd"))$("fAdd").onclick=function(){M.prefill={name:r[4]||r[6],type:"수입품 구매",supplier:r[3],maker:r[7]||"",makerCountry:r[9]||r[8]||"",cost:p?String(Math.round(p.usd*100)/100):"",cur:"USD",origin:r[9]||r[8]||"",features:r[6]||""};showTab("materials");mOpen("new")};
+  d.scrollIntoView({behavior:"smooth",block:"nearest"});
+  var txt=await fGetLabel(r);if(FD.sel!==id||!$("fLbl"))return;
+  $("fLbl").className="";$("fLbl").innerHTML=fLabelHtml(txt);
+}
+(function(){
+  var t=null;$("f_q").addEventListener("input",function(){clearTimeout(t);t=setTimeout(function(){FD.limit=300;fRender()},200)});
+  ["f_se","f_cn","f_pd"].forEach(function(i){$(i).addEventListener("change",function(){FD.limit=300;fRender()})});
+  Array.prototype.forEach.call(document.querySelectorAll("#s_sub .stab"),function(b){b.onclick=function(){sSub(b.getAttribute("data-sub"))}});
+  $("f_xls").onclick=function(){
+    if(!FD.rows){toast("데이터를 불러온 뒤 다시 눌러 주세요");return}
+    var aoa=[["구분","수입업체","제품명","제품명(영문)","품목","제조업소","처리일자","수출국","제조국","추정HS","예상수입가 USD/kg","예상수입가 EUR/kg"]];
+    fFiltered().forEach(function(r){var p=fPrice(r);aoa.push([SE_NM[r[1]],r[3],r[4],r[5],r[6],r[7],ymd(r[2]),r[8],r[9],r[10],p?Math.round(p.usd*100)/100:"",p&&p.eur!=null?Math.round(p.eur*100)/100:""])});
+    saveTable("식약처_수입신고_"+today(),aoa);
+  };
+})();
+
 /* ---------- 탭 · 시작 ---------- */
 function showTab(t){
   tab=t;
   Array.prototype.forEach.call(document.querySelectorAll("#tabs .tab"),function(b){b.setAttribute("aria-selected",b.getAttribute("data-tab")===t?"true":"false")});
   ["search","materials","quotes","progress"].forEach(function(k){$("sec-"+k).hidden=k!==t});
-  if(t==="search"){subFood();sRender()}
+  if(t==="search")sSub(FD.sub);
   if(t==="materials")mList();
   if(t==="quotes"){qSub(Q.sub);if(Q.sub==="compose")qCompose()}
   if(t==="progress")pList();

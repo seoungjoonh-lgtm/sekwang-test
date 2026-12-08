@@ -26,6 +26,24 @@
 
   <!-- ① 수입식품 검색 -->
   <section class="sec" id="sec-search" hidden>
+    <div class="subtabs" id="s_sub">
+      <button class="stab" data-sub="mfds" type="button" aria-selected="true">식약처 수입신고 (매일 자동 갱신)</button>
+      <button class="stab" data-sub="file" type="button">올린 파일 검색</button>
+    </div>
+    <div id="s_mfds" class="stack">
+      <div class="stats" id="f_stats"></div>
+      <div class="bar">
+        <input type="search" id="f_q" placeholder="제품명 · 품목 · 수입업체 · 제조업소 (예: 가르시니아, 뮤코다당, 이노시톨)" aria-label="수입신고 검색">
+        <select id="f_se" aria-label="구분"><option value="">구분 전체</option><option value="0">건강기능식품</option><option value="1">식품첨가물</option></select>
+        <select id="f_cn" aria-label="국가"><option value="">국가 전체</option></select>
+        <select id="f_pd" aria-label="기간"><option value="1">최근 1개월</option><option value="3" selected>최근 3개월</option><option value="6">최근 6개월</option><option value="12">최근 12개월</option><option value="0">전체 기간</option></select>
+        <button class="btn" id="f_xls" type="button">엑셀 다운로드</button>
+      </div>
+      <div class="panel tablebox" id="f_list"></div>
+      <div id="f_detail"></div>
+      <div class="mut" id="f_note"></div>
+    </div>
+    <div id="s_file" class="stack" hidden>
     <div class="stats" id="s_stats"></div>
     <div class="bar">
       <input type="search" id="s_q" placeholder="원료명 · 제품명 · 원산지 검색" aria-label="원료 검색">
@@ -35,6 +53,7 @@
     <div id="s_upload" class="panel editor" hidden></div>
     <div class="panel tablebox" id="s_list"></div>
     <div id="s_detail"></div>
+    </div>
   </section>
 
   <!-- ② 원료 리스트 -->
