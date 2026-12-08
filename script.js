@@ -918,7 +918,7 @@ function buildIdent(){
     var visKg=0,visUsd=0,hidden=[];
     Object.keys(st.m).forEach(function(ym){
       var kg=st.m[ym][0],usd=st.m[ym][1],cell=cells[it+"|"+cn+"|"+ym],imps=cell?Object.keys(cell.imps):[];
-      if(usd!=null){visKg+=kg;visUsd+=usd;if(imps.length===1&&kg>0)put(imps[0],it,cn,ym,kg,usd,"단독 수입 (월 통계 공개)")}
+      if(usd!=null){visKg+=kg;visUsd+=usd;if(imps.length===1&&cell.n>=2&&kg>0)put(imps[0],it,cn,ym,kg,usd,"단독 수입 (월 통계 공개)")   /* 신고 1건인 달은 원래 금액 비공개 → 공개됐는데 우리 데이터에 1건뿐이면 빠진 신고가 있는 것 */}
       else hidden.push({ym:ym,kg:kg,imps:imps});
     });
     // 가려진 달 역산: 12개월 합계 금액이 모든 물량에 대해 공개된 경우만
@@ -939,12 +939,13 @@ function fIdent(r){
   if(kg>0)return{usd:usd/kg,eur:fxEur(usd/kg),basis:"idOther",label:r[3]+" 의 다른 달 확인 단가 평균 ("+n+"개월)",kg:kg,total:usd};
   return null;
 }
+function fMakers(r){var k=r[6]+"|"+r[8];FD.mk=FD.mk||{};if(FD.mk[k]==null){var m={};FD.rows.forEach(function(x){if(x[6]===r[6]&&x[8]===r[8]&&x[7])m[x[7]]=1});FD.mk[k]=Object.keys(m).length}var n=FD.mk[k];return n>1?" (여러 제조사 "+n+"곳의 평균이라 제품별 가격 차이가 클 수 있음)":""}
 function fPrice(r){
   var idp=fIdent(r);if(idp)return idp;
   var it=FD.imp&&FD.imp.items&&FD.imp.items[r[6]];
   if(it){
     var c=it[r[8]];
-    if(c&&c.kgUsd>0&&c.usd>0)return{usd:c.usd/c.kgUsd,eur:fxEur(c.usd/c.kgUsd),basis:"item",label:"수입식품정보마루 · "+r[6]+" · "+r[8]+" 수입분",kg:c.kg,total:c.usd};
+    if(c&&c.kgUsd>0&&c.usd>0)return{usd:c.usd/c.kgUsd,eur:fxEur(c.usd/c.kgUsd),basis:"item",label:"수입식품정보마루 · "+r[6]+" · "+r[8]+" 수입분"+fMakers(r),kg:c.kg,total:c.usd};
     var kg=0,usd=0,kgAll=0;Object.keys(it).forEach(function(k){var x=it[k];kgAll+=x.kg;if(x.kgUsd>0){kg+=x.kgUsd;usd+=x.usd}});
     if(kg>0&&usd>0)return{usd:usd/kg,eur:fxEur(usd/kg),basis:"itemAll",label:"수입식품정보마루 · "+r[6]+" · 전체 국가 평균 ("+(r[8]||"이 국가")+" 금액 비공개)",kg:kgAll,total:usd};
   }
