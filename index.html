@@ -63,6 +63,11 @@
 
   <!-- ② 원료 리스트 -->
   <section class="sec" id="sec-materials" hidden>
+    <div class="subtabs" id="m_sub">
+      <button class="stab" data-sub="list" type="button" aria-selected="true">원료 리스트</button>
+      <button class="stab" data-sub="calc" type="button">원가 계산기</button>
+    </div>
+    <div id="m_listview" class="stack">
     <div class="row between">
       <div class="bar" style="flex:1">
         <input type="search" id="m_q" placeholder="원료명, 공급사, 원산지 검색" aria-label="원료 검색">
@@ -73,6 +78,8 @@
     </div>
     <div class="panel tablebox" id="m_list"></div>
     <div id="m_host"></div>
+    </div>
+    <div id="m_calc" class="stack" hidden></div>
   </section>
 
   <!-- ③ 견적서·거래처 -->

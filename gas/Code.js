@@ -78,22 +78,30 @@ function bump_() {
 }
 function rev_() { return PropertiesService.getScriptProperties().getProperty("rev") || "0"; }
 
-/** 시트를 직접 고쳐도 앱이 새로고침하도록 */
-function onEdit() { bump_(); }
+/** 시트를 직접 고쳐도 앱이 새로고침하도록. 계정 시트에 적은 비밀번호는 바로 암호화 */
+function onEdit(e) {
+  try { if (e && e.range && e.range.getSheet().getName() === ACC_SHEET) { hashSheetPasswords_(); return; } } catch (x) {}
+  bump_();
+}
 
-/* ---------- 클라이언트에서 부르는 함수 ---------- */
-function getRev() { return rev_(); }
+/* ---------- 클라이언트에서 부르는 함수 (모두 로그인 토큰 필요) ---------- */
+function getRev(token) { auth_(token); return rev_(); }
 
-function getAll() {
+function getAll(token) {
+  var me = auth_(token);
   var props = PropertiesService.getScriptProperties();
-  if (typeof SEED !== "undefined" && !props.getProperty("seeded")) { importSeed(); props.setProperty("seeded", "1"); }
+  if (typeof SEED !== "undefined" && !props.getProperty("seeded")) { importSeed_(); props.setProperty("seeded", "1"); }
   var data = {};
   COLS.forEach(function (c) { data[c] = readCol_(c); });
-  return { rev: rev_(), data: data, me: Session.getActiveUser().getEmail() || "" };
+  return { rev: rev_(), data: data, me: me.name || me.id, role: me.role };
 }
 
 /** mode: "set"(전체 교체) | "update"(일부 필드) | "delete" */
-function writeDoc(col, id, data, mode) {
+function writeDoc(token, col, id, data, mode) {
+  auth_(token);
+  return writeDoc_(col, id, data, mode);
+}
+function writeDoc_(col, id, data, mode) {
   if (!id) throw new Error("id가 없습니다");
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -151,7 +159,8 @@ function sub_(parent, name) {
   return it.hasNext() ? it.next() : parent.createFolder(name);
 }
 /** 파일 올리기: b64 = base64 내용, where = {col, label} */
-function uploadFile(name, mime, b64, where) {
+function uploadFile(token, name, mime, b64, where) {
+  auth_(token);
   where = where || {};
   if (b64.length > 28 * 1024 * 1024) throw new Error("파일이 너무 큽니다 (20MB까지)");
   var folder = sub_(sub_(rootFolder_(), SHEET_NAMES[where.col] || "기타"), where.label);
@@ -159,19 +168,121 @@ function uploadFile(name, mime, b64, where) {
   var f = folder.createFile(blob);
   return { id: f.getId(), url: "https://drive.google.com/file/d/" + f.getId() + "/view", sizeBytes: f.getSize(), contentType: f.getMimeType(), folderUrl: folder.getUrl() };
 }
-function getFile(id) {
+function getFile(token, id) {
+  auth_(token);
   var f = DriveApp.getFileById(id), b = f.getBlob();
   return { name: f.getName(), mime: b.getContentType(), b64: Utilities.base64Encode(b.getBytes()) };
 }
-function getDocsFolderUrl() { return rootFolder_().getUrl(); }
-function getSheetUrl() { return ss_().getUrl(); }
+function getDocsFolderUrl(token) { admin_(token); return rootFolder_().getUrl(); }
+function getSheetUrl(token) { admin_(token); return ss_().getUrl(); }
 
 /** 처음 한 번: 기존 Claude 앱 데이터 옮기기 (Seed.js 가 있을 때만) */
-function importSeed() {
+function importSeed_() {
   if (typeof SEED === "undefined") return "SEED 없음";
   var n = 0;
   Object.keys(SEED).forEach(function (col) {
-    SEED[col].forEach(function (d) { var x = JSON.parse(JSON.stringify(d)); delete x.id; writeDoc(col, d.id, x, "set"); n++; });
+    SEED[col].forEach(function (d) { var x = JSON.parse(JSON.stringify(d)); delete x.id; writeDoc_(col, d.id, x, "set"); n++; });
   });
   return n + "건 옮김";
+}
+
+/* ---------- 아이디·비밀번호 로그인 ----------
+   계정은 스프레드시트 "계정" 시트에서 관리: 아이디 | 비밀번호 | 이름 | 권한(관리자/직원) | 사용(O/X) | 메모
+   비밀번호 칸에 적으면 바로 암호화된 값(sha256:…)으로 바뀝니다. 바꾸려면 새 비밀번호를 다시 적으면 됩니다.
+   비밀번호를 바꾸거나, 사용을 X로 하거나, 행을 지우면 그 사람은 1분 안에 로그아웃됩니다. */
+var ACC_SHEET = "계정";
+var ACC_HEAD = ["아이디", "비밀번호", "이름", "권한", "사용", "메모"];
+var TOKEN_DAYS = 7, MAX_FAILS = 5, LOCK_MIN = 10, HASH_ROUNDS = 300;
+
+function accSheet_() {
+  var ss = ss_(), sh = ss.getSheetByName(ACC_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(ACC_SHEET);
+    sh.getRange(1, 1, sh.getMaxRows(), ACC_HEAD.length).setNumberFormat("@");
+    sh.getRange(1, 1, 1, ACC_HEAD.length).setValues([ACC_HEAD]).setFontWeight("bold").setBackground("#eef2f7");
+    sh.setFrozenRows(1);
+    sh.setColumnWidth(2, 260);
+    sh.getRange(2, 4, sh.getMaxRows() - 1, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(["관리자", "직원"], true).build());
+    sh.getRange(2, 5, sh.getMaxRows() - 1, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(["O", "X"], true).build());
+    sh.getRange(1, 8).setValue("← 아이디·비밀번호·이름을 적으면 그 계정으로 앱에 로그인할 수 있습니다. 비밀번호는 적는 즉시 암호화됩니다. 사용을 X로 하거나 행을 지우면 로그인이 막힙니다.").setFontColor("#5d6b77");
+  }
+  return sh;
+}
+function isHashed_(v) { return /^sha256:[0-9a-f]{32}:[0-9a-f]{64}$/.test(String(v)); }
+function hex_(bytes) { return bytes.map(function (b) { return ("0" + (b & 255).toString(16)).slice(-2); }).join(""); }
+function hashPw_(pw, salt) {
+  var h = salt;
+  for (var i = 0; i < HASH_ROUNDS; i++) h = hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, h + ":" + pw, Utilities.Charset.UTF_8));
+  return "sha256:" + salt + ":" + h;
+}
+function newSalt_() { return Utilities.getUuid().replace(/-/g, ""); }
+function hashSheetPasswords_() {
+  var sh = accSheet_(), lr = sh.getLastRow();
+  if (lr < 2) return;
+  var rg = sh.getRange(2, 2, lr - 1, 1), vals = rg.getValues(), changed = false;
+  for (var i = 0; i < vals.length; i++) {
+    var v = String(vals[i][0] || "");
+    if (v && !isHashed_(v)) { vals[i][0] = hashPw_(v, newSalt_()); changed = true; }
+  }
+  if (changed) rg.setValues(vals);
+  CacheService.getScriptCache().remove("accounts");
+}
+function accounts_() {
+  var cache = CacheService.getScriptCache(), c = cache.get("accounts");
+  if (c) return JSON.parse(c);
+  hashSheetPasswords_();
+  var sh = accSheet_(), lr = sh.getLastRow(), out = {};
+  if (lr >= 2) sh.getRange(2, 1, lr - 1, 5).getValues().forEach(function (r) {
+    var id = String(r[0] || "").trim().toLowerCase();
+    if (!id || !isHashed_(r[1])) return;
+    if (String(r[4] || "O").trim().toUpperCase() === "X") return;
+    out[id] = { id: id, pw: String(r[1]), name: String(r[2] || "").trim(), role: String(r[3] || "").trim() === "관리자" ? "admin" : "staff" };
+  });
+  cache.put("accounts", JSON.stringify(out), 60);
+  return out;
+}
+function secret_() {
+  var props = PropertiesService.getScriptProperties(), s = props.getProperty("authSecret");
+  if (!s) { s = Utilities.getUuid() + Utilities.getUuid(); props.setProperty("authSecret", s); }
+  return s;
+}
+function b64u_(bytes) { return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/, ""); }
+function sign_(s) { return b64u_(Utilities.computeHmacSha256Signature(s, secret_(), Utilities.Charset.UTF_8)); }
+function pwTag_(pw) { return pw.slice(-12); }
+function auth_(token) {
+  var parts = String(token || "").split(".");
+  if (parts.length === 2) {
+    try {
+      var payload = Utilities.newBlob(Utilities.base64DecodeWebSafe(parts[0])).getDataAsString();
+      if (sign_(payload) === parts[1]) {
+        var p = payload.split("|"), u = accounts_()[p[0]];
+        if (u && Number(p[1]) > Date.now() && p[2] === pwTag_(u.pw)) return u;
+      }
+    } catch (e) {}
+  }
+  throw new Error("AUTH_REQUIRED: 다시 로그인해 주세요");
+}
+function admin_(token) {
+  var u = auth_(token);
+  if (u.role !== "admin") throw new Error("관리자만 열 수 있습니다");
+  return u;
+}
+/** 로그인 화면이 처음에 부름: 계정 시트가 없으면 만들고, 계정이 하나라도 있는지 알려 줌 */
+function authStatus() { return { hasAccounts: Object.keys(accounts_()).length > 0 }; }
+/** 로그인 유지 중인지 확인 (토큰이 아직 유효하면 이름·권한을 돌려줌) */
+function whoami(token) { var u = auth_(token); return { name: u.name || u.id, role: u.role }; }
+function login(id, pw) {
+  id = String(id || "").trim().toLowerCase(); pw = String(pw || "");
+  if (!id || !pw) throw new Error("아이디와 비밀번호를 입력해 주세요");
+  var cache = CacheService.getScriptCache(), fk = "fail:" + id, fails = Number(cache.get(fk) || 0);
+  if (fails >= MAX_FAILS) throw new Error("비밀번호를 여러 번 틀려 " + LOCK_MIN + "분 동안 로그인이 막혔습니다");
+  var u = accounts_()[id], ok = false;
+  if (u) ok = hashPw_(pw, u.pw.split(":")[1]) === u.pw;
+  if (!ok) {
+    cache.put(fk, String(fails + 1), LOCK_MIN * 60);
+    throw new Error("아이디 또는 비밀번호가 맞지 않습니다");
+  }
+  cache.remove(fk);
+  var payload = [u.id, Date.now() + TOKEN_DAYS * 864e5, pwTag_(u.pw)].join("|");
+  return { token: b64u_(Utilities.newBlob(payload).getBytes()) + "." + sign_(payload), name: u.name || u.id, role: u.role };
 }
