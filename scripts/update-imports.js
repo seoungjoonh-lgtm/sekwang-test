@@ -16,7 +16,8 @@ const path = require("path");
 const crypto = require("crypto");
 
 const KEY = process.env.DATA_GO_KR_KEY;
-if (!KEY) { console.error("DATA_GO_KR_KEY 환경변수가 없습니다"); process.exit(1); }
+const RECHECK_ONLY = process.argv.includes("--recheck"); // 받기 없이 저장된 목록의 HS·완제품 표시만 다시 계산
+if (!KEY && !RECHECK_ONLY) { console.error("DATA_GO_KR_KEY 환경변수가 없습니다"); process.exit(1); }
 const MONTHS = Math.max(1, Math.min(36, parseInt(process.env.MONTHS || "2", 10) || 2));
 
 const ROOT = path.join(__dirname, "..");
@@ -26,6 +27,7 @@ const LABEL = path.join(MFDS, "label");
 const FOOD_API = "https://apis.data.go.kr/1471000/IprtFoodPrdtKoreanLabelingText/getIprtFoodPrdtKoreanLabelingText";
 const TRADE_API = "https://apis.data.go.kr/1220000/nitemtrade/getNitemtradeList";
 const SE = ["건강기능식품", "식품첨가물"];
+const { isFinished } = require("./finished");
 const RULES = JSON.parse(fs.readFileSync(path.join(__dirname, "hs-rules.json"), "utf8")).rules;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -103,12 +105,34 @@ function toRows(raw) {
     const label = i.KORLABEL == null ? "" : String(i.KORLABEL).replace(/\r\n?/g, "\n").trim();
     const id = crypto.createHash("sha1").update(rec.join("|") + "|" + label).digest("hex").slice(0, 12);
     if (seen.has(id)) continue; seen.add(id);
-    // 행: [id, 구분(0 건기식/1 첨가물), 처리일자, 수입업체, 제품명, 제품명영문, 품목, 제조업소, 수출국, 제조국, HS6, 라벨유무]
-    rows.push([id, se === SE[0] ? 0 : 1, rec[1], rec[2], rec[3], rec[4], rec[5], rec[6], rec[7], rec[8], hsOf(se, rec[5]), label ? 1 : 0]);
+    // 행: [id, 구분(0 건기식/1 첨가물), 처리일자, 수입업체, 제품명, 제품명영문, 품목, 제조업소, 수출국, 제조국, HS6, 라벨유무, 완제품(1)]
+    rows.push([id, se === SE[0] ? 0 : 1, rec[1], rec[2], rec[3], rec[4], rec[5], rec[6], rec[7], rec[8], hsOf(se, rec[5]), label ? 1 : 0, isFinished(rec[3], rec[4], label, rec[5]) ? 1 : 0]);
     if (label) { (labels[rec[1]] = labels[rec[1]] || {})[id] = label; }
   }
   rows.sort((a, b) => (a[2] < b[2] ? 1 : a[2] > b[2] ? -1 : 0));
   return { rows, labels };
+}
+
+function recheckLists() {
+  const listFiles = fs.readdirSync(MFDS).filter((f) => /^list-\d{4}-\d{2}\.json$/.test(f)).sort().reverse();
+  const hsSet = new Set(), counts = {};
+  let changed = 0;
+  for (const f of listFiles) {
+    const rows = JSON.parse(fs.readFileSync(path.join(MFDS, f), "utf8"));
+    const labels = {};
+    rows.forEach((r) => {
+      r[10] = hsOf(SE[r[1]], r[6]); if (r[10]) hsSet.add(r[10]);
+      let lab = "";
+      if (r[11]) {
+        if (!(r[2] in labels)) { const lf = path.join(LABEL, r[2] + ".json"); labels[r[2]] = fs.existsSync(lf) ? JSON.parse(fs.readFileSync(lf, "utf8")) : {}; }
+        lab = labels[r[2]][r[0]] || "";
+      }
+      r[12] = isFinished(r[4], r[5], lab, r[6]) ? 1 : 0;
+    });
+    if (writeIfChanged(path.join(MFDS, f), rows)) changed++;
+    counts[f.slice(5, 12)] = rows.length;
+  }
+  return { listFiles, hsSet, counts, changed };
 }
 
 /* ---------- 2) 관세청 HS별 국가별 수입 ---------- */
@@ -145,6 +169,7 @@ async function fx() {
 
 (async function main() {
   fs.mkdirSync(LABEL, { recursive: true });
+  if (RECHECK_ONLY) { const re = recheckLists(); console.log("다시 계산: 바뀐 목록 파일 " + re.changed + "개"); return; }
   const today = kst();
   const months = [];
   for (let k = 0; k < MONTHS; k++) { const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - k, 1)); months.push(d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1)); }
@@ -158,15 +183,10 @@ async function fx() {
     } catch (e) { console.error("  실패", ym, e.message); failed.push(ym); }
   }
 
-  // 저장된 모든 월의 목록에서 쓰이는 HS코드 모으기 (규칙이 바뀌었을 수 있으니 다시 계산해서 저장)
-  const listFiles = fs.readdirSync(MFDS).filter((f) => /^list-\d{4}-\d{2}\.json$/.test(f)).sort().reverse();
-  const hsSet = new Set(), counts = {};
-  for (const f of listFiles) {
-    const rows = JSON.parse(fs.readFileSync(path.join(MFDS, f), "utf8"));
-    rows.forEach((r) => { r[10] = hsOf(SE[r[1]], r[6]); if (r[10]) hsSet.add(r[10]); });
-    if (writeIfChanged(path.join(MFDS, f), rows)) changed++;
-    counts[f.slice(5, 12)] = rows.length;
-  }
+  // 저장된 모든 월의 목록에서 HS코드·완제품 여부 다시 계산 (규칙이 바뀌었을 수 있으니)
+  const re = recheckLists();
+  const listFiles = re.listFiles, hsSet = re.hsSet, counts = re.counts;
+  changed += re.changed;
 
   // 관세청: 최근 12개월 (전월까지, 15일 이전이면 전전월까지)
   const endD = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - (today.getUTCDate() >= 16 ? 1 : 2), 1));
