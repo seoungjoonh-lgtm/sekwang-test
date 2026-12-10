@@ -505,14 +505,16 @@ function rXls(){
 
 /* ---------- ⑤ 국내 주문·요청 (발주 · 샘플요청 · 서류요청) ---------- */
 var O_TYPES=["발주","샘플요청","서류요청"];
-var O_STATUSES=["접수","준비중","출고완료","회신완료","보류","취소"];
+var O_STATUSES=["접수","출고완료","보류"];
+// 예전 상태값은 새 3단계로 봄 (준비중→접수, 회신완료→출고완료). 취소는 그대로 둠
+function oSt(s){return s==="준비중"?"접수":s==="회신완료"?"출고완료":(s||"접수")}
 var O_REQDOCS=["COA","MSDS","시험성적서","C/O(원산지증명서)","원료규격서","제조공정도","원재료 배합비","Non-GMO 증명","알레르기 정보","기능성원료 인정서"];
 var DOC_ORD=["발주서","샘플요청서","서류요청서","거래명세서","회신 서류","기타"];
 var DOC_LOT=["COA","MSDS","시험성적서","C/O(원산지증명서)","수입신고필증","한글라벨","원료규격서","기타"];
 var O={sel:null,editing:null,view:"cal",ym:null},K={sel:null,editing:null,view:"mat",mat:""};
 S.orders=[];S.lots=[];
 function oDue(o){return o.dueDate||""}
-function oStClass(s){return s==="출고완료"||s==="회신완료"?"p-ok":s==="취소"||s==="보류"?"p-mut":s==="준비중"?"p-info":"p-warn"}
+function oStClass(s){s=oSt(s);return s==="출고완료"?"p-ok":s==="보류"?"p-bad":s==="취소"?"p-mut":"p-warn"}
 function oTypeClass(t){return t==="발주"?"p-ok":t==="샘플요청"?"p-warn":"p-info"}
 function oDone(o){return ["출고완료","회신완료","취소"].indexOf(o.status)>=0}
 function oSummary(o){
@@ -524,7 +526,7 @@ function oFiltered(){
   var q=$("o_q").value.trim().toLowerCase(),ft=$("o_ft").value,fs=$("o_fs").value;
   return S.orders.filter(function(o){
     if(ft&&o.type!==ft)return false;
-    if(fs&&o.status!==fs)return false;
+    if(fs&&oSt(o.status)!==fs)return false;
     return !q||[o.customer,o.contact,o.place,o.memo,oSummary(o)].join(" ").toLowerCase().indexOf(q)>=0;
   });
 }
@@ -550,7 +552,7 @@ function oList(){
     var late=!oDone(o)&&oDue(o)&&oDue(o)<t;
     return{id:o.id,cells:['<span class="num"'+(late?' style="color:var(--bad);font-weight:700"':'')+'>'+esc(oDue(o)||"-")+'</span>'+(late?'<div class="mut" style="color:var(--bad)">기한 지남</div>':''),
       '<span class="pill '+oTypeClass(o.type)+'">'+esc(o.type)+'</span>','<b>'+esc(o.customer)+'</b>'+(o.contact?'<div class="mut">'+esc(o.contact)+'</div>':''),esc(oSummary(o)),
-      '<span class="num">'+esc(o.receivedDate||"")+'</span>','<span class="pill '+oStClass(o.status)+'">'+esc(o.status||"접수")+'</span>','<span class="num">'+((o.docs||[]).length)+'개</span>']};
+      '<span class="num">'+esc(o.receivedDate||"")+'</span>','<span class="pill '+oStClass(o.status)+'">'+esc(oSt(o.status))+'</span>'+(oSt(o.status)==="보류"&&o.holdReason?'<div class="mut" style="font-size:12px;max-width:220px;white-space:normal">'+esc(o.holdReason)+'</div>':''),'<span class="num">'+((o.docs||[]).length)+'개</span>']};
   }),oOpen,O.sel,900);
 }
 function ymdOf(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
@@ -565,7 +567,7 @@ function oCal(){
   for(var i=0;i<42;i++){
     var d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+i),k=ymdOf(d);
     if(i>=35&&d.getMonth()!==m)break;
-    var evs=(byDue[k]||[]).map(function(o){return '<div class="ev t-'+esc(o.type)+(oDone(o)?" done":"")+'" data-id="'+esc(o.id)+'" title="'+esc(o.type+" · "+o.customer+" · "+oSummary(o)+" · "+(o.status||""))+'">'+esc((o.customer||"")+" · "+oSummary(o))+'</div>'}).join("")+
+    var evs=(byDue[k]||[]).map(function(o){return '<div class="ev t-'+esc(o.type)+(oDone(o)?" done":"")+'" data-id="'+esc(o.id)+'" title="'+esc(o.type+" · "+o.customer+" · "+oSummary(o)+" · "+oSt(o.status)+(oSt(o.status)==="보류"&&o.holdReason?" ("+o.holdReason+")":""))+'">'+esc((o.customer||"")+" · "+oSummary(o))+'</div>'}).join("")+
       (byRcv[k]||[]).map(function(o){return '<div class="ev rcv t-'+esc(o.type)+'" data-id="'+esc(o.id)+'" title="'+esc("접수 · "+o.customer+" (납품 "+(oDue(o)||"미정")+")")+'">접수 · '+esc(o.customer||"")+'</div>'}).join("");
     h+='<div class="day'+(d.getMonth()!==m?" out":"")+(k===t?" today":"")+'" data-day="'+k+'"><span class="dn">'+d.getDate()+'</span>'+evs+'</div>';
   }
@@ -599,7 +601,8 @@ function oEditor(){
   var isNew=O.sel==="new",d=canWrite?"":" disabled",ship=e.type!=="서류요청";
   host.innerHTML='<div class="dlg-head"><h2>'+(isNew?"새 주문·요청 접수":esc(e.type+" · "+(e.customer||"")))+'</h2><button class="btn" id="oX" type="button">닫기 ✕</button></div><div class="dlg-body">'+
     (e.shipped?'<div class="note" style="color:var(--ok);background:var(--ok-soft)">'+esc(e.shippedDate||"")+' 출고 처리되어 재고에서 차감되었습니다. 품목·LOT·수량을 고치려면 먼저 “출고 취소”를 누르세요.</div>':'')+
-    '<fieldset><legend>접수 정보</legend><div class="grid">'+selF("o_type","유형",O_TYPES,e.type)+fld("o_customer","거래처",e.customer,"text",'list="dl_cust"')+fld("o_contact","담당자",e.contact)+fld("o_receivedDate","접수일",e.receivedDate,"date")+fld("o_dueDate",(e.type==="서류요청"?"회신 요청일":"납품 요청일"),e.dueDate,"date")+fld("o_place","납품 장소",e.place)+selF("o_status","진행 상태",O_STATUSES,e.status||"접수")+'</div></fieldset>'+
+    '<fieldset><legend>접수 정보</legend><div class="grid">'+selF("o_type","유형",O_TYPES,e.type)+fld("o_customer","거래처",e.customer,"text",'list="dl_cust"')+fld("o_contact","담당자",e.contact)+fld("o_receivedDate","접수일",e.receivedDate,"date")+fld("o_dueDate",(e.type==="서류요청"?"회신 요청일":"납품 요청일"),e.dueDate,"date")+fld("o_place","납품 장소",e.place)+'<label for="o_status">진행 상태<select id="o_status"'+d+'>'+opts(O_STATUSES.indexOf(oSt(e.status))<0?O_STATUSES.concat([oSt(e.status)]):O_STATUSES,oSt(e.status))+'</select>'+
+      (oSt(e.status)==="보류"?'<span style="font-size:12px;color:var(--bad)">보류 사유: '+(e.holdReason?esc(e.holdReason):'<span class="mut">(입력 안 됨)</span>')+(canWrite?' <a href="#" id="oHoldEdit">수정</a>':'')+'</span>':'')+'</label>'+'</div></fieldset>'+
     (ship?'<fieldset><legend>품목 · 출고 LOT</legend><div class="ol mut" style="margin-bottom:4px"><span>원료명</span><span>출고 LOT</span><span>수량</span><span>단위</span><span>'+(e.type==="발주"?"단가":"")+'</span><span></span></div><div id="o_lines"></div>'+(canWrite&&!e.shipped?'<button class="btn" id="oAddL" type="button">+ 품목 추가</button>':'')+'<div id="o_lotdocs" style="margin-top:12px"></div></fieldset>':'<div id="o_lines" hidden></div>')+
     '<fieldset><legend>'+(e.type==="서류요청"?"요청 서류":"함께 보낼 서류")+'</legend><div id="o_req" class="row" style="flex-wrap:wrap;gap:6px 14px">'+O_REQDOCS.map(function(x){return '<label class="chk"><input type="checkbox" value="'+esc(x)+'"'+((e.reqDocs||[]).indexOf(x)>=0?" checked":"")+d+'>'+esc(x)+'</label>'}).join("")+'</div></fieldset>'+
     '<label for="o_memo">메모<textarea id="o_memo"'+d+' placeholder="예: 성적서 영문본 요청, 오전 납품">'+esc(e.memo)+'</textarea></label>'+
@@ -611,6 +614,10 @@ function oEditor(){
   if(!isNew)mountDocs($("o_docs"),{get:function(){return O.editing},id:O.sel,col:"orders",types:DOC_ORD});
   $("oX").onclick=$("oCancel").onclick=oClose;
   $("o_type").onchange=function(){oPull();oEditor()};
+  $("o_status").onchange=function(){var sel=this,prev=oSt(O.editing.status);
+    if(sel.value==="보류")oHoldAsk(O.editing.holdReason||"").then(function(r){if(r==null){sel.value=prev;return}oPull();O.editing.holdReason=r;oEditor()});
+    else{oPull();oEditor()}};
+  if($("oHoldEdit"))$("oHoldEdit").onclick=function(ev){ev.preventDefault();oHoldAsk(O.editing.holdReason||"").then(function(r){if(r==null)return;oPull();O.editing.holdReason=r;oEditor()})};
   if($("oAddL"))$("oAddL").onclick=function(){oPull();O.editing.lines.push(oBlankLine());oLines()};
   if($("oSave"))$("oSave").onclick=function(){oSave(false)};
   if($("oShip"))$("oShip").onclick=function(){oSave(true)};
@@ -646,8 +653,26 @@ function oLotDocs(){
     row.appendChild(left);box.appendChild(row);
   });
 }
+// 보류 사유 입력 팝업: 확인하면 사유 문자열, 취소하면 null
+function oHoldAsk(cur){return new Promise(function(done){
+  var g=document.createElement("dialog");g.className="dlg";g.style.width="min(460px,92vw)";g.setAttribute("aria-label","보류 사유");
+  g.innerHTML='<form method="dialog"><div class="dlg-head"><h2>보류 사유</h2></div><div class="dlg-body" style="gap:12px">'+
+    '<label for="hold_r">왜 보류하나요?<textarea id="hold_r" rows="4" placeholder="예: 거래처 요청으로 납기 연기, 재고 부족, 단가 재협의" required></textarea></label>'+
+    '<div class="mut" id="hold_msg" style="font-size:12px;color:var(--bad)"></div>'+
+    '<div class="actions" style="margin:0"><div></div><div class="row"><button class="btn" type="button" id="hold_c">취소</button><button class="btn primary" type="submit" id="hold_ok">보류로 변경</button></div></div></div></form>';
+  document.body.appendChild(g);var ta=g.querySelector("#hold_r"),fin=false;ta.value=cur||"";
+  function end(v){if(fin)return;fin=true;try{g.close()}catch(x){}g.remove();done(v)}
+  g.querySelector("form").onsubmit=function(ev){ev.preventDefault();var v=ta.value.trim();if(!v){g.querySelector("#hold_msg").textContent="보류 사유를 입력해 주세요";ta.focus();return}end(v)};
+  g.querySelector("#hold_c").onclick=function(){end(null)};
+  g.addEventListener("cancel",function(ev){ev.preventDefault();end(null)});
+  if(g.showModal)g.showModal();else g.setAttribute("open","");setTimeout(function(){ta.focus()},0);
+})}
 async function oSave(doShip){
   oPull();var e=O.editing;
+  if(e.status==="보류"&&!String(e.holdReason||"").trim()){var hr=await oHoldAsk("");if(hr==null)return;e.holdReason=hr}
+  // 상태를 "출고완료"로 고르고 저장하면, 출고 LOT가 있는 품목은 출고 처리(재고 차감)까지 함께
+  if(!doShip&&e.status==="출고완료"&&!e.shipped&&e.type!=="서류요청"&&(e.lines||[]).some(function(l){return l.lotId&&n(l.qty)>0}))doShip=true;
+  if(e.status!=="보류")delete e.holdReason;
   if(!String(e.customer||"").trim()){toast("거래처를 입력해 주세요");$("o_customer").focus();return}
   if(!e.dueDate&&!doShip){toast("납품·회신 요청일을 넣으면 캘린더에 표시됩니다")}
   e.lines=(e.lines||[]).filter(function(l){return String(l.material||"").trim()||n(l.qty)});
@@ -667,10 +692,10 @@ async function oSave(doShip){
     var ref=O.sel==="new"?cols.orders.doc():cols.orders.doc(O.sel);
     await ref.set(data);toast(doShip?"출고 처리했습니다. 재고에서 차감되었습니다":"저장했습니다");
     O.sel=ref.id;O.editing=Object.assign({id:ref.id},data);if(!O.editing.lines.length)O.editing.lines=[oBlankLine()];oEditor();
-  }catch(err){if(btn)btn.disabled=false;if(doShip){e.shipped=false;e.status="준비중"}toast("저장하지 못했습니다. 권한을 확인해 주세요")}
+  }catch(err){if(btn)btn.disabled=false;if(doShip){e.shipped=false;e.status="접수"}toast("저장하지 못했습니다. 권한을 확인해 주세요")}
 }
 async function oUnship(){
-  oPull();var e=O.editing;e.shipped=false;e.shippedDate="";e.status="준비중";
+  oPull();var e=O.editing;e.shipped=false;e.shippedDate="";e.status="접수";
   try{var data=clone(e);delete data.id;data.updatedAt=today();await cols.orders.doc(O.sel).set(data);toast("출고를 취소했습니다. 재고가 되돌아갔습니다");O.editing=Object.assign({id:O.sel},data);oEditor()}
   catch(err){toast("출고를 취소하지 못했습니다")}
 }
@@ -680,7 +705,7 @@ async function oDelete(){
 }
 function oXls(){
   var aoa=[["유형","거래처","담당자","접수일","납품·회신 요청일","납품장소","상태","내용","출고 LOT","요청·동봉 서류","메모","출고일"]];
-  oFiltered().forEach(function(o){aoa.push([o.type,o.customer,o.contact,o.receivedDate,o.dueDate,o.place,o.status,oSummary(o),(o.lines||[]).map(function(l){var lot=S.lots.filter(function(x){return x.id===l.lotId})[0];return lot?lot.lotNo:""}).filter(Boolean).join(", "),(o.reqDocs||[]).join(", "),o.memo,o.shippedDate||""])});
+  oFiltered().forEach(function(o){aoa.push([o.type,o.customer,o.contact,o.receivedDate,o.dueDate,o.place,oSt(o.status)+(oSt(o.status)==="보류"&&o.holdReason?" ("+o.holdReason+")":""),oSummary(o),(o.lines||[]).map(function(l){var lot=S.lots.filter(function(x){return x.id===l.lotId})[0];return lot?lot.lotNo:""}).filter(Boolean).join(", "),(o.reqDocs||[]).join(", "),o.memo,o.shippedDate||""])});
   saveTable("국내주문요청_"+today(),aoa);
 }
 
@@ -828,24 +853,28 @@ function pToStock(){
 function mFiltered(){
   var q=$("m_q").value.trim().toLowerCase(),ft=$("m_ft").value,fc=$("m_fc").value;
   return S.materials.filter(function(m){
-    if(ft&&m.type!==ft)return false;
-    if(fc&&m.makerCountry!==fc)return false;
+    if(ft&&mType(m)!==ft)return false;
+    if(fc&&mOrigin(m)!==fc)return false;
     return !q||[m.name,m.maker,m.makerCountry,m.supplier,m.origin,m.features,m.pack].join(" ").toLowerCase().indexOf(q)>=0;
   }).sort(function(a,b){return String(a.name||"").localeCompare(String(b.name||""),"ko")});
 }
+// 원산지 = 최종 제조국 (예전 "원료 기원" 값은 원산지가 비어 있을 때만 대신 보여 줌)
+// 구분: 직수입 / 국내 매입 (예전 "수입품 구매"는 국내 매입으로 봄)
+function mType(m){return m.type==="수입품 구매"?"국내 매입":(m.type||"")}
+function mOrigin(m){return m.makerCountry||m.origin||""}
 function mList(){
   var fcSel=$("m_fc"),fcCur=fcSel.value,fcs=[];
-  S.materials.forEach(function(m){if(m.makerCountry&&fcs.indexOf(m.makerCountry)<0)fcs.push(m.makerCountry)});
+  S.materials.forEach(function(m){var o=mOrigin(m);if(o&&fcs.indexOf(o)<0)fcs.push(o)});
   fcs.sort(function(a,b){return a.localeCompare(b,"ko")});
   if(fcCur&&fcs.indexOf(fcCur)<0)fcs.push(fcCur);
-  fcSel.innerHTML='<option value="">제조국 전체</option>'+fcs.map(function(c){return '<option'+(c===fcCur?' selected':'')+'>'+esc(c)+'</option>'}).join("");
+  fcSel.innerHTML='<option value="">원산지 전체</option>'+fcs.map(function(c){return '<option'+(c===fcCur?' selected':'')+'>'+esc(c)+'</option>'}).join("");
   var box=$("m_list"),rows=mFiltered();
   fillDatalists();
   if(!S.materials.length){emptyBox(box,"등록된 원료가 없습니다","“원료 추가”로 직수입 원료와 매입 원료를 기록하세요. 수입식품 검색 결과에서도 바로 추가할 수 있습니다.");return}
   if(!rows.length){emptyBox(box,"조건에 맞는 원료가 없습니다","검색어나 필터를 바꿔 보세요.");return}
-  drawTable(box,["원료명","구분","제조사 (제조국)","공급사 · 수입사","원가 / 매입가","판매가","패킹","원산지","특장점","자료"],rows.map(function(m){
-    return{id:m.id,cells:['<b>'+esc(m.name)+'</b>','<span class="pill '+(m.type==="직수입"?"p-info":"p-mut")+'">'+esc(m.type||"-")+'</span>',(m.maker||m.makerCountry)?esc(m.maker||"-")+(m.makerCountry?'<div class="mut">'+esc(m.makerCountry)+'</div>':''):'<span class="mut">-</span>',esc(m.supplier),
-      '<span class="num">'+esc(n(m.cost)?fmt(m.cost,m.cur):"-")+'</span>'+(m.type==="직수입"&&n(m.krwCost)?'<div class="num mut">≈ '+esc(fmt(Math.round(n(m.krwCost))))+'원/kg</div>':''),'<span class="num">'+esc(n(m.sell)?fmt(m.sell,"KRW"):"-")+'</span>',esc(m.pack),esc(m.origin),esc(m.features),'<span class="num">'+((m.docs||[]).length)+'개</span>']};
+  drawTable(box,["원료명","구분","제조사","원산지","공급사 · 수입사","원가 / 매입가","판매가","패킹","특장점","자료"],rows.map(function(m){
+    return{id:m.id,cells:['<b>'+esc(m.name)+'</b>','<span class="pill '+(m.type==="직수입"?"p-info":"p-mut")+'">'+esc(mType(m)||"-")+'</span>',m.maker?esc(m.maker):'<span class="mut">-</span>',mOrigin(m)?esc(mOrigin(m)):'<span class="mut">-</span>',esc(m.supplier),
+      '<span class="num">'+esc(n(m.cost)?fmt(m.cost,m.cur):"-")+'</span>'+(m.type==="직수입"&&n(m.krwCost)?'<div class="num mut">≈ '+esc(fmt(Math.round(n(m.krwCost))))+'원/kg</div>':''),'<span class="num">'+esc(n(m.sell)?fmt(m.sell,"KRW"):"-")+'</span>',esc(m.pack),esc(m.features),'<span class="num">'+((m.docs||[]).length)+'개</span>']};
   }),mOpen,M.sel,1080);
 }
 function mOpen(id){
@@ -854,17 +883,17 @@ function mOpen(id){
   else m=S.materials.filter(function(x){return x.id===id})[0];
   if(!m)return;
   if(M.sub&&M.sub!=="list")mSub("list");
-  M.sel=id;M.editing=clone(m);mEditor();mList();$("m_host").scrollIntoView({behavior:"smooth",block:"start"});
+  M.sel=id;M.editing=clone(m);if(M.editing.type==="수입품 구매")M.editing.type="국내 매입";mEditor();mList();$("m_host").scrollIntoView({behavior:"smooth",block:"start"});
 }
-var MF={name:"m_name",type:"m_type",maker:"m_maker",makerCountry:"m_mcountry",supplier:"m_supplier",cost:"m_cost",cur:"m_cur",krwCost:"m_krw",sell:"m_sell",pack:"m_pack",origin:"m_origin",features:"m_features"};
+var MF={name:"m_name",type:"m_type",maker:"m_maker",makerCountry:"m_mcountry",supplier:"m_supplier",cost:"m_cost",cur:"m_cur",krwCost:"m_krw",sell:"m_sell",pack:"m_pack",features:"m_features"};
 function mPull(){if(!$("m_name"))return;Object.keys(MF).forEach(function(k){if($(MF[k]))M.editing[k]=$(MF[k]).value})}
 function mEditor(){
   var host=$("m_host");if(!M.editing){host.textContent="";return}
   var m=M.editing,isNew=M.sel==="new";
   host.innerHTML='<div class="panel editor"><div class="row between"><h2>'+(isNew?"새 원료":esc(m.name||"원료"))+'</h2><button class="btn" id="mClose" type="button">닫기</button></div>'+
-   '<fieldset><legend>원료 정보</legend><div class="grid">'+fld("m_name","원료명",m.name)+selF("m_type","구분",["직수입","수입품 구매"],m.type)+fld("m_maker","제조사 (해외 제조업체명)",m.maker,"text",'placeholder="예: Chr. Hansen A/S"')+fld("m_mcountry","제조국 · 지역",m.makerCountry,"text",'placeholder="예: 덴마크, 미국 캘리포니아"')+fld("m_supplier","공급사 · 수입사",m.supplier)+fld("m_cost","수입원가 또는 매입가",m.cost,"number",'step="any" min="0"')+selF("m_cur","원가 통화",CURS,m.cur)+
+   '<fieldset><legend>원료 정보</legend><div class="grid">'+fld("m_name","원료명",m.name)+selF("m_type","구분",["직수입","국내 매입"],mType(m))+fld("m_maker","제조사 (해외 제조업체명)",m.maker,"text",'placeholder="예: Chr. Hansen A/S"')+fld("m_mcountry","원산지 (최종 제조국)",mOrigin(m),"text",'placeholder="예: 덴마크, 미국"')+fld("m_supplier","공급사 · 수입사",m.supplier)+fld("m_cost","수입원가 또는 매입가",m.cost,"number",'step="any" min="0"')+selF("m_cur","원가 통화",CURS,m.cur)+
    (m.type==="직수입"?'<label for="m_krw">원화 원가 (원/kg, 수입부대비용 포함)<span class="row" style="gap:6px;flex-wrap:nowrap"><input id="m_krw" type="number" step="any" min="0" value="'+esc(m.krwCost)+'"'+(canWrite?"":" disabled")+' style="flex:1;min-width:0"><button class="btn sm" id="mCalc" type="button" title="원가 계산기에서 계산">계산</button></span>'+(m.costCalc&&m.costCalc.at?'<span class="mut" style="font-size:12px">'+esc(m.costCalc.at)+' 계산 · 환율 '+esc(fmt(m.costCalc.rate))+' · '+esc(fmt(m.costCalc.qty))+'kg 기준</span>':'')+'</label>':'')+
-   fld("m_sell","판매가(원)",m.sell,"number",'step="any" min="0"')+fld("m_pack","패킹 단위",m.pack)+fld("m_origin","원산지 (원료 기원)",m.origin)+
+   fld("m_sell","판매가(원)",m.sell,"number",'step="any" min="0"')+fld("m_pack","패킹 단위",m.pack)+
    '<label class="wide" for="m_features">특장점<textarea id="m_features"'+(canWrite?"":" disabled")+'>'+esc(m.features)+'</textarea></label></div></fieldset>'+
    '<fieldset><legend>원료 자료함 (소개자료, COA, MSDS, 규격서 등)</legend>'+(isNew?'<div class="mut">원료를 저장하면 자료를 올릴 수 있습니다.</div>':'<div id="m_docs"></div>')+'</fieldset>'+
    '<div class="actions"><div>'+(!isNew&&canWrite?'<button class="btn danger" id="mDel" type="button">이 원료 삭제</button>':'')+'</div><div class="row"><button class="btn" id="mCancel" type="button">취소</button>'+(canWrite?'<button class="btn primary" id="mSave" type="button">저장</button>':'')+'</div></div></div>';
@@ -888,13 +917,24 @@ async function mSave(){
 }
 async function mDelete(){try{await cols.materials.doc(M.sel).delete();toast("삭제했습니다");mClose()}catch(e){toast("삭제하지 못했습니다")}}
 function mXls(){
-  var aoa=[["원료명","구분","제조사","제조국·지역","공급사·수입사","원가/매입가","통화","원화원가(원/kg)","판매가(원)","패킹단위","원산지","특장점","자료수"]];
-  mFiltered().forEach(function(m){aoa.push([m.name||"",m.type||"",m.maker||"",m.makerCountry||"",m.supplier||"",m.cost||"",m.cur||"",m.krwCost||"",m.sell||"",m.pack||"",m.origin||"",m.features||"",(m.docs||[]).length])});
+  var aoa=[["원료명","구분","제조사","원산지","공급사·수입사","원가/매입가","통화","원화원가(원/kg)","판매가(원)","패킹단위","특장점","자료수"]];
+  mFiltered().forEach(function(m){aoa.push([m.name||"",mType(m),m.maker||"",mOrigin(m),m.supplier||"",m.cost||"",m.cur||"",m.krwCost||"",m.sell||"",m.pack||"",m.features||"",(m.docs||[]).length])});
   saveTable("원료리스트_"+today(),aoa);
 }
-/* ---------- ② 원가 계산기: (CIF 원화 + 관세 + 통관수수료 + 건당 고정비) ÷ 총중량 ---------- */
-var CC_DEF={cur:"USD",price:"",qty:"",rate:"",spread:1.75,duty:0,brokerPct:0.22,agent:120000,freight:400000,handling:100000,etc:0};
-var CC=null;
+/* ---------- ② 원가 계산기 ----------
+   과세가격(CIF 원화) = 물품가 + 해외운임 + 보험료 (FOB·EXW 등은 운임·보험료를 더함, 기준환율 적용)
+   관세 = 과세가격 × 관세율 · 수입부가세 = (과세가격 + 관세) × 10% (매입세액공제로 환급 → 원가 제외)
+   kg당 원가 = (물품대금 + 운임·보험료 + 관세 + 통관수수료 + 건당 고정비) ÷ 총중량 */
+var CC_DEF={inco:"CIF",cur:"USD",price:"",qty:"",rate:"",spread:1.75,ofr:"",ins:"",ofrCur:"USD",duty:0,brokerPct:0.22,agent:120000,freight:400000,handling:100000,etc:0};
+var CC_INCOS=["CIF","CIP","CFR","CPT","FOB","FCA","EXW"];
+var CC=null,CC_FX=null;
+function ccNeedFr(c){return /^(FOB|FCA|EXW)$/.test(c.inco||"CIF")}
+function ccNeedIns(c){return !/^(CIF|CIP)$/.test(c.inco||"CIF")}
+function ccRates(c,cur){
+  if(cur==="KRW")return{base:1,pay:1};
+  var base=cur===c.cur?n(c.rate):(fxKrw(CC_FX,cur)||0);
+  return{base:base,pay:base*(1+n(c.spread)/100)};
+}
 function mSub(s){
   M.sub=s;
   Array.prototype.forEach.call(document.querySelectorAll("#m_sub .stab"),function(b){b.setAttribute("aria-selected",b.getAttribute("data-sub")===s?"true":"false")});
@@ -917,27 +957,33 @@ function fxKrw(fx,cur){
 }
 function ccDefaults(){return Object.assign({},CC_DEF,(S.company&&S.company.costCalc)||{})}
 function ccCalc(c){
-  var qty=n(c.qty),price=n(c.price),rate=c.cur==="KRW"?1:n(c.rate)*(1+n(c.spread)/100);
-  var cif=price*qty*rate,duty=cif*n(c.duty)/100,broker=cif*n(c.brokerPct)/100;
+  var qty=n(c.qty),price=n(c.price),g=ccRates(c,c.cur),fr=ccRates(c,c.ofrCur||"USD");
+  var ofr=ccNeedFr(c)?n(c.ofr):0,ins=ccNeedIns(c)?n(c.ins):0;
+  var goods=price*qty*g.pay,ofrW=ofr*fr.pay,insW=ins*fr.pay;
+  var cv=price*qty*g.base+(ofr+ins)*fr.base; // 과세가격 (CIF 원화)
+  var duty=cv*n(c.duty)/100,vat=(cv+duty)*0.1,broker=cv*n(c.brokerPct)/100;
   var fixed=n(c.agent)+n(c.freight)+n(c.handling)+n(c.etc);
-  var total=cif+duty+broker+fixed;
-  return{rate:rate,cif:cif,duty:duty,broker:broker,fixed:fixed,total:total,perKg:qty>0?total/qty:0,cifPerKg:qty>0?cif/qty:0};
+  var total=goods+ofrW+insW+duty+broker+fixed;
+  return{rate:g.pay,baseRate:g.base,frOk:!(ofr||ins)||fr.base>0,goods:goods,ofr:ofrW,ins:insW,cv:cv,duty:duty,vat:vat,broker:broker,fixed:fixed,total:total,perKg:qty>0?total/qty:0};
 }
 function ccFromMaterial(m,id){
-  CC=Object.assign(ccDefaults(),(m&&m.costCalc)||{},{matId:id&&id!=="new"?id:"",matName:m&&m.name||"",cur:(m&&m.cur&&m.cur!=="KRW")?m.cur:"USD",price:m&&n(m.cost)?m.cost:((m&&m.costCalc&&m.costCalc.price)||"")});
+  CC=Object.assign(ccDefaults(),(m&&m.costCalc)||{},{matId:id&&id!=="new"?id:"",matName:m&&m.name||"",cur:(m&&m.cur)||"USD",price:m&&n(m.cost)?m.cost:((m&&m.costCalc&&m.costCalc.price)||"")});
   if(!m||!m.costCalc||!m.costCalc.rate)CC.rate="";
   showTab("materials");mSub("calc");
 }
 function ccRender(){
   var box=$("m_calc");if(!CC)CC=ccDefaults();
   var c=CC,won=function(v){return Math.round(v).toLocaleString("ko-KR")+"원"};
-  var mats=S.materials.filter(function(m){return m.type==="직수입"});
+  var byName=function(a,b){return String(a.name||"").localeCompare(String(b.name||""),"ko")};
+  var grp=function(label,list){return list.length?'<optgroup label="'+label+'">'+list.sort(byName).map(function(m){return '<option value="'+esc(m.id)+'"'+(m.id===c.matId?" selected":"")+'>'+esc(m.name||"(이름 없음)")+(n(m.cost)?" · "+esc(fmt(m.cost,m.cur)):"")+'</option>'}).join("")+'</optgroup>':""};
+  var matOpts=grp("직수입",S.materials.filter(function(m){return m.type==="직수입"}))+grp("국내 매입",S.materials.filter(function(m){return m.type!=="직수입"}));
   var f=function(id,label,val,extra,hint){return '<label for="'+id+'">'+label+'<input id="'+id+'" type="number" step="any" min="0" value="'+esc(val)+'" '+(extra||"")+'>'+(hint?'<span class="mut" style="font-size:12px">'+hint+'</span>':'')+'</label>'};
   box.innerHTML='<div class="panel editor">'+
-   '<div class="row between"><h2>수입 원가 계산기</h2><span class="mut">kg당 원가 = (CIF 원화 + 관세 + 통관수수료 + 건당 고정비) ÷ 총중량</span></div>'+
-   '<fieldset><legend>원료 · 수입 조건 (CIF)</legend><div class="grid">'+
-     '<label for="cc_mat">원료 (직수입 원료에서 고르면 결과를 원료 리스트에 반영할 수 있음)<select id="cc_mat"><option value="">직접 입력</option>'+mats.map(function(m){return '<option value="'+esc(m.id)+'"'+(m.id===c.matId?" selected":"")+'>'+esc(m.name)+'</option>'}).join("")+'</select></label>'+
-     f("cc_price","CIF 단가 (1kg당)",c.price,'placeholder="예: 29.5"')+
+   '<div class="row between"><h2>수입 원가 계산기</h2><span class="mut">관세·부가세는 과세가격(CIF = 물품가 + 운임 + 보험료) 기준</span></div>'+
+   '<fieldset><legend>원료 · 수입 조건</legend><div class="grid">'+
+     '<label for="cc_inco">가격조건 (인코텀즈)<select id="cc_inco">'+opts(CC_INCOS,c.inco||"CIF")+'</select><span class="mut" style="font-size:12px">'+(ccNeedFr(c)?"운임·보험료가 단가에 없어 아래에 따로 넣습니다":ccNeedIns(c)?"운임은 단가에 포함 · 보험료만 따로 넣습니다":"운임·보험료가 단가에 포함되어 있습니다")+'</span></label>'+
+     '<label for="cc_mat">원료 불러오기 (선택 사항)<select id="cc_mat"><option value="">불러오지 않음 · 계산기로만 사용</option>'+matOpts+'</select><span class="mut" style="font-size:12px">'+(c.matId?"불러온 원료: "+esc(c.matName)+" · 계산 결과를 이 원료의 원화 원가로 저장할 수 있습니다":(S.materials.length?"원료 리스트에 있는 원료를 골라 단가를 불러오거나, 값만 넣어 바로 계산하세요":"원료 리스트에 원료를 추가하면 여기서 불러올 수 있습니다. 지금은 값만 넣어 계산하세요"))+'</span></label>'+
+     f("cc_price",esc(c.inco||"CIF")+" 단가 (1kg당)",c.price,'placeholder="예: 29.5"')+
      '<label for="cc_cur">통화<select id="cc_cur">'+opts(CURS,c.cur)+'</select></label>'+
      f("cc_qty","수입 중량 (kg)",c.qty,'placeholder="예: 400"')+
    '</div></fieldset>'+
@@ -946,58 +992,74 @@ function ccRender(){
      f("cc_spread","송금 환율 가산 (%)",c.spread,c.cur==="KRW"?"disabled":"","은행 송금(전신환매도) 환율은 기준환율보다 약 1.75% 높습니다")+
      '<label>적용 환율<div class="num" id="cc_applied" style="padding:9px 0">-</div></label>'+
    '</div></fieldset>'+
-   '<fieldset><legend>수입 부대비용</legend><div class="grid">'+
-     f("cc_duty","관세율 (%)",c.duty,"","CIF 원화 기준. FTA 원산지증명 시 0%")+
-     f("cc_broker","통관수수료 (CIF의 %)",c.brokerPct,"","보통 0.22%")+
+   (ccNeedIns(c)?'<fieldset><legend>해외 운임 · 보험료 ('+esc(c.inco)+' 조건, 이번 건 전체 금액)</legend><div class="grid">'+
+     (ccNeedFr(c)?f("cc_ofr","해외 운임 (선적지 → 한국 도착항·공항)",c.ofr,'placeholder="포워더 견적 금액"',c.inco==="EXW"?"EXW는 현지 내륙운송·수출통관비도 포함해 넣으세요":"항공·해상 운임 + 현지 비용(THC 등)"):"")+
+     f("cc_ins","적하보험료",c.ins,'placeholder="가입하지 않았으면 0"',"보험에 가입하지 않았으면 비워 두세요 (과세가격에 더하지 않음)")+
+     '<label for="cc_ofrcur">운임·보험료 통화<select id="cc_ofrcur">'+opts(["USD","EUR","KRW"],c.ofrCur||"USD")+'</select><span class="mut" style="font-size:12px">물품 통화와 다르면 자동 환율을 씁니다</span></label>'+
+   '</div></fieldset>':'')+
+   '<fieldset><legend>세금 · 수입 부대비용</legend><div class="grid">'+
+     f("cc_duty","관세율 (%)",c.duty,"","과세가격(CIF 원화) 기준. FTA 원산지증명 시 0%")+
+     f("cc_broker","통관수수료 (과세가격의 %)",c.brokerPct,"","보통 0.22%")+
      f("cc_agent","요건대행수수료 (원, 건당)",c.agent)+
      f("cc_freight","보관료 + 운송비 (원, 건당)",c.freight)+
      f("cc_handling","라벨작업 · 취급수수료 (원, 건당)",c.handling)+
      f("cc_etc","기타 비용 (원, 건당)",c.etc,"","검사비, 샘플, 포워딩 추가비 등")+
    '</div></fieldset>'+
    '<div id="cc_out"></div>'+
-   '<div class="actions"><div><button class="btn" id="cc_savedef" type="button" title="부대비용·환율 가산 값을 다음에도 기본으로 씁니다">이 부대비용을 기본값으로 저장</button></div><div class="row"><button class="btn" id="cc_reset" type="button">기본값으로</button>'+(canWrite?'<button class="btn primary" id="cc_apply" type="button">원료 리스트에 원화 원가 반영</button>':'')+'</div></div>'+
+   '<div class="actions"><div><button class="btn" id="cc_savedef" type="button" title="부대비용·환율 가산 값을 다음에도 기본으로 씁니다">이 부대비용을 기본값으로 저장</button></div><div class="row"><button class="btn" id="cc_new" type="button">새로 계산</button><button class="btn" id="cc_reset" type="button" title="단가·중량은 그대로 두고 부대비용만 기본값으로">부대비용 기본값으로</button>'+(canWrite&&c.matId?'<button class="btn primary" id="cc_apply" type="button">원료 리스트에 원화 원가 반영</button>':'')+'</div></div>'+
   '</div>';
-  var map={cc_price:"price",cc_qty:"qty",cc_rate:"rate",cc_spread:"spread",cc_duty:"duty",cc_broker:"brokerPct",cc_agent:"agent",cc_freight:"freight",cc_handling:"handling",cc_etc:"etc"};
+  var map={cc_price:"price",cc_qty:"qty",cc_rate:"rate",cc_spread:"spread",cc_ofr:"ofr",cc_ins:"ins",cc_duty:"duty",cc_broker:"brokerPct",cc_agent:"agent",cc_freight:"freight",cc_handling:"handling",cc_etc:"etc"};
   function out(){
     var r=ccCalc(c),q=n(c.qty),ok=q>0&&n(c.price)>0&&r.rate>0;
     $("cc_applied").textContent=c.cur==="KRW"?"원화 단가":(r.rate?r.rate.toLocaleString("ko-KR",{maximumFractionDigits:2})+"원":"-");
-    if(!ok){$("cc_out").innerHTML='<div class="mut">CIF 단가, 중량, 환율을 넣으면 계산됩니다.</div>';return}
+    if(!ok){$("cc_out").innerHTML='<div class="mut">단가, 중량, 환율을 넣으면 계산됩니다.</div>';return}
+    if(!r.frOk){$("cc_out").innerHTML='<div class="mut">'+esc(c.ofrCur)+' 환율을 불러오지 못했습니다. 운임·보험료 통화를 물품 통화와 같게 하거나 원화(KRW)로 넣어 주세요.</div>';return}
+    var rt=function(v){return v.toLocaleString("ko-KR",{maximumFractionDigits:2})};
     var row=function(k,v,sub){return '<tr><td>'+k+'</td><td class="num" style="text-align:right">'+won(v)+'</td><td class="num mut" style="text-align:right">'+won(v/q)+'/kg</td>'+(sub?'<td class="mut">'+sub+'</td>':'<td></td>')+'</tr>'};
-    $("cc_out").innerHTML='<div class="stats"><div class="stat"><div class="k">kg당 원가</div><div class="v">'+won(r.perKg)+'</div></div><div class="stat"><div class="k">총 수입원가 ('+esc(fmt(q))+'kg)</div><div class="v">'+won(r.total)+'</div></div><div class="stat"><div class="k">부대비용 비중</div><div class="v">'+(r.total?((r.total-r.cif)/r.total*100).toFixed(1):"0")+'%</div></div></div>'+
+    var warn=ccNeedFr(c)&&!n(c.ofr)?'<div class="mut" style="margin-top:8px;color:#b45309">'+esc(c.inco)+' 조건인데 해외 운임이 비어 있습니다. 운임을 넣어야 관세·부가세와 원가가 정확해집니다.</div>':'';
+    $("cc_out").innerHTML='<div class="stats"><div class="stat"><div class="k">kg당 원가</div><div class="v">'+won(r.perKg)+'</div></div><div class="stat"><div class="k">총 수입원가 ('+esc(fmt(q))+'kg)</div><div class="v">'+won(r.total)+'</div></div><div class="stat"><div class="k">통관 시 납부 세금 (관세+부가세)</div><div class="v">'+won(r.duty+r.vat)+'</div></div></div>'+warn+
      '<div class="tablebox" style="margin-top:12px"><table style="min-width:520px"><thead><tr><th>항목</th><th style="text-align:right">금액</th><th style="text-align:right">kg당</th><th>계산</th></tr></thead><tbody>'+
-     row("CIF 물품가",r.cif,esc(c.cur)+" "+esc(fmt(c.price))+" × "+esc(fmt(q))+"kg × "+r.rate.toLocaleString("ko-KR",{maximumFractionDigits:2}))+
-     row("관세",r.duty,esc(fmt(c.duty))+"%")+
-     row("통관수수료",r.broker,"CIF × "+esc(fmt(c.brokerPct))+"%")+
+     row(esc(c.inco||"CIF")+" 물품대금",r.goods,esc(c.cur)+" "+esc(fmt(c.price))+" × "+esc(fmt(q))+"kg × "+rt(r.rate)+" (송금환율)")+
+     (ccNeedFr(c)?row("해외 운임",r.ofr,esc(c.ofrCur)+" "+esc(fmt(c.ofr||0))):"")+
+     (ccNeedIns(c)&&n(c.ins)?row("적하보험료",r.ins,esc(c.ofrCur)+" "+esc(fmt(c.ins))):"")+
+     row("관세",r.duty,"과세가격 × "+esc(fmt(c.duty))+"%")+
+     row("통관수수료",r.broker,"과세가격 × "+esc(fmt(c.brokerPct))+"%")+
      row("요건대행수수료",n(c.agent),"건당")+
      row("보관료 + 운송비",n(c.freight),"건당")+
      row("라벨작업 · 취급수수료",n(c.handling),"건당")+
      (n(c.etc)?row("기타 비용",n(c.etc),"건당"):"")+
-     '<tr><td><b>합계</b></td><td class="num" style="text-align:right"><b>'+won(r.total)+'</b></td><td class="num" style="text-align:right"><b>'+won(r.perKg)+'/kg</b></td><td class="mut">부가세 제외 (환급분)</td></tr>'+
+     '<tr><td><b>합계</b></td><td class="num" style="text-align:right"><b>'+won(r.total)+'</b></td><td class="num" style="text-align:right"><b>'+won(r.perKg)+'/kg</b></td><td class="mut">수입부가세 제외 (환급분)</td></tr>'+
+     '<tr><td colspan="4" class="mut" style="padding-top:14px">참고 (원가에 넣지 않음)</td></tr>'+
+     row("과세가격 (CIF 원화)",r.cv,(ccNeedIns(c)?"물품가 + 운임 + 보험료":"물품가")+" · 기준환율 "+rt(r.baseRate)+" (실제 신고는 관세청 고시 과세환율)")+
+     row("수입부가세",r.vat,"(과세가격 + 관세) × 10% · 통관 때 내고 매입세액공제로 환급")+
      '</tbody></table></div>';
   }
   Object.keys(map).forEach(function(id){var e=$(id);if(e)e.addEventListener("input",function(){c[map[id]]=e.value;out()})});
   $("cc_cur").onchange=function(){c.cur=this.value;c.rate="";ccRender()};
+  $("cc_inco").onchange=function(){c.inco=this.value;ccRender()};
+  if($("cc_ofrcur"))$("cc_ofrcur").onchange=function(){c.ofrCur=this.value;out()};
   $("cc_mat").onchange=function(){var m=S.materials.filter(function(x){return x.id===$("cc_mat").value})[0];
-    if(!m){c.matId="";c.matName="";return}
-    var keep={qty:c.qty};CC=Object.assign(ccDefaults(),m.costCalc||{},keep,{matId:m.id,matName:m.name,cur:m.cur&&m.cur!=="KRW"?m.cur:"USD",price:n(m.cost)?m.cost:((m.costCalc&&m.costCalc.price)||""),rate:""});ccRender()};
-  $("cc_reset").onclick=function(){var keep={matId:c.matId,matName:c.matName,price:c.price,qty:c.qty,cur:c.cur};CC=Object.assign(ccDefaults(),keep,{rate:""});ccRender()};
+    if(!m){c.matId="";c.matName="";ccRender();return}
+    var keep={qty:c.qty};CC=Object.assign(ccDefaults(),m.costCalc||{},keep,{matId:m.id,matName:m.name,cur:m.cur||"USD",price:n(m.cost)?m.cost:((m.costCalc&&m.costCalc.price)||""),rate:""});ccRender()};
+  $("cc_new").onclick=function(){CC=ccDefaults();ccRender();var p=$("cc_price");if(p)p.focus()};
+  $("cc_reset").onclick=function(){var keep={matId:c.matId,matName:c.matName,price:c.price,qty:c.qty,cur:c.cur,inco:c.inco,ofr:c.ofr,ins:c.ins,ofrCur:c.ofrCur};CC=Object.assign(ccDefaults(),keep,{rate:""});ccRender()};
   $("cc_savedef").onclick=async function(){
     var d={spread:n(c.spread),duty:n(c.duty),brokerPct:n(c.brokerPct),agent:n(c.agent),freight:n(c.freight),handling:n(c.handling),etc:n(c.etc)};
     try{var co=Object.assign({},S.company||{},{costCalc:d});await db.doc("meta/company").set(co);S.company=co;toast("기본값으로 저장했습니다")}catch(e){toast("저장하지 못했습니다")}};
   if($("cc_apply"))$("cc_apply").onclick=async function(){
     var r=ccCalc(c);if(!(r.perKg>0)){toast("먼저 계산할 값을 넣어 주세요");return}
     var m=S.materials.filter(function(x){return x.id===c.matId})[0];
-    if(!m){toast("위에서 반영할 직수입 원료를 골라 주세요");$("cc_mat").focus();return}
-    var snap={price:n(c.price),cur:c.cur,qty:n(c.qty),rate:Math.round(r.rate*100)/100,baseRate:n(c.rate),spread:n(c.spread),duty:n(c.duty),brokerPct:n(c.brokerPct),agent:n(c.agent),freight:n(c.freight),handling:n(c.handling),etc:n(c.etc),at:today()};
+    if(!m){toast("위에서 반영할 원료를 골라 주세요");$("cc_mat").focus();return}
+    var snap={inco:c.inco||"CIF",price:n(c.price),cur:c.cur,qty:n(c.qty),ofr:n(c.ofr),ins:n(c.ins),ofrCur:c.ofrCur||"USD",rate:Math.round(r.rate*100)/100,baseRate:n(c.rate),spread:n(c.spread),duty:n(c.duty),brokerPct:n(c.brokerPct),agent:n(c.agent),freight:n(c.freight),handling:n(c.handling),etc:n(c.etc),at:today()};
     var upd={krwCost:String(Math.round(r.perKg)),costCalc:snap,updatedAt:today()};
     if(!n(m.cost)){upd.cost=String(c.price);upd.cur=c.cur}
     try{await cols.materials.doc(m.id).update(upd);toast(m.name+" 원화 원가를 "+Math.round(r.perKg).toLocaleString("ko-KR")+"원/kg으로 저장했습니다");
       if(M.sel===m.id&&M.editing)Object.assign(M.editing,upd)}catch(e){toast("저장하지 못했습니다")}};
   // 기준환율 자동 채움
   var note=$("cc_fxnote");
-  if(c.cur==="KRW"){note.textContent="원화 단가는 환율을 쓰지 않습니다";out();return}
+  if(c.cur==="KRW"){note.textContent="원화 단가는 환율을 쓰지 않습니다";out();fxLoad().then(function(fx){CC_FX=fx;if($("cc_out"))out()});return}
   fxLoad().then(function(fx){
-    var v=fxKrw(fx,c.cur);if(!$("cc_fxnote"))return;
+    CC_FX=fx;var v=fxKrw(fx,c.cur);if(!$("cc_fxnote"))return;
     if(v){note.textContent="매일 자동 갱신 기준환율 ("+fx.date+") · 직접 고쳐도 됩니다";if(!n(c.rate)){c.rate=String(Math.round(v*100)/100);$("cc_rate").value=c.rate}}
     else note.textContent=n(c.rate)?"직접 입력한 환율":(c.cur+" 환율은 자동으로 불러오지 못합니다. 직접 입력해 주세요");
     out();
@@ -1172,7 +1234,9 @@ async function qXlsxSave(c){
   if(!window.JSZip){toast("엑셀 생성 도구를 불러오지 못했습니다. 새로고침해 주세요");return false}
   try{
     var buf=await buildQuoteXlsx(c);
-    await downloads.save({filename:fname("견적서_"+(c.customerName||"거래처")+"_"+(c.no||c.date||today()))+".xlsx",data:buf});
+    var mats=(c.items||[]).map(function(i){return String(i.material||"").trim()}).filter(function(v){return v});
+    var mat=mats.length?mats[0]+(mats.length>1?" 외"+(mats.length-1)+"건":""):"원료";
+    await downloads.save({filename:fname("견적서_"+(c.customerName||"거래처")+"_"+mat+"_"+(c.no||c.date||today()))+".xlsx",data:buf});
     return true;
   }catch(e){if(!e||e.code!=="declined")toast("엑셀 파일을 만들지 못했습니다");return false}
 }
@@ -1236,6 +1300,30 @@ function qOpen(id,asCopy){
   Q.cur=c;qSub("compose");qCompose();
 }
 
+/* 한글 자판으로 친 글자를 같은 자리의 영문 자판 글자로 바꿈 (예: ㅅㄷㄴㅅ → test) */
+var KO_KEY={"ㄱ":"r","ㄲ":"R","ㄳ":"rt","ㄴ":"s","ㄵ":"sw","ㄶ":"sg","ㄷ":"e","ㄸ":"E","ㄹ":"f","ㄺ":"fr","ㄻ":"fa","ㄼ":"fq","ㄽ":"ft","ㄾ":"fx","ㄿ":"fv","ㅀ":"fg","ㅁ":"a","ㅂ":"q","ㅃ":"Q","ㅄ":"qt","ㅅ":"t","ㅆ":"T","ㅇ":"d","ㅈ":"w","ㅉ":"W","ㅊ":"c","ㅋ":"z","ㅌ":"x","ㅍ":"v","ㅎ":"g",
+  "ㅏ":"k","ㅐ":"o","ㅑ":"i","ㅒ":"O","ㅓ":"j","ㅔ":"p","ㅕ":"u","ㅖ":"P","ㅗ":"h","ㅘ":"hk","ㅙ":"ho","ㅚ":"hl","ㅛ":"y","ㅜ":"n","ㅝ":"nj","ㅞ":"np","ㅟ":"nl","ㅠ":"b","ㅡ":"m","ㅢ":"ml","ㅣ":"l"};
+var KO_CHO="ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ",KO_JUNG="ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ",KO_JONG=" ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ";
+function koToEng(s){
+  return String(s).replace(/[ㄱ-ㅣ가-힣]/g,function(ch){
+    var k=ch.charCodeAt(0)-0xAC00;
+    if(k<0)return KO_KEY[ch]||"";
+    var jo=k%28;
+    return KO_KEY[KO_CHO[Math.floor(k/588)]]+KO_KEY[KO_JUNG[Math.floor(k%588/28)]]+(jo?KO_KEY[KO_JONG[jo]]:"");
+  });
+}
+function engOnly(el){
+  if(!el)return;
+  var fix=function(){
+    var v=el.value;if(!/[ㄱ-ㅣ가-힣]/.test(v))return;
+    el.value=koToEng(v);
+    try{el.setSelectionRange(el.value.length,el.value.length)}catch(e){}
+  };
+  el.addEventListener("input",fix);
+  el.addEventListener("compositionend",function(){setTimeout(fix,0)});
+  el.addEventListener("blur",fix);
+}
+
 /* 거래처 */
 var CF={name:"c_name",bizno:"c_bizno",phone:"c_phone",fax:"c_fax",address:"c_address",memo:"c_memo"};
 function cList(){
@@ -1274,8 +1362,9 @@ function cCts(){
   var h=$("c_cts");h.textContent="";var d=canWrite?"":" disabled";
   C.editing.contacts.forEach(function(p,idx){
     var r=document.createElement("div");r.className="ctr";
-    r.innerHTML='<input class="cd" placeholder="부서" aria-label="부서"'+d+'><input class="cn" placeholder="이름" aria-label="이름"'+d+'><input class="cj" placeholder="직급" aria-label="직급"'+d+'><input class="cp" placeholder="연락처" aria-label="연락처"'+d+'><input class="ce" type="email" placeholder="메일주소" aria-label="메일주소"'+d+'><input class="cm" placeholder="비고 (주로 어떤 건 담당)" aria-label="비고"'+d+'>'+(canWrite?'<button class="btn sm" type="button">삭제</button>':'');
+    r.innerHTML='<input class="cd" placeholder="부서" aria-label="부서"'+d+'><input class="cn" placeholder="이름" aria-label="이름"'+d+'><input class="cj" placeholder="직급" aria-label="직급"'+d+'><input class="cp" placeholder="연락처" aria-label="연락처"'+d+'><input class="ce" type="email" lang="en" inputmode="email" autocapitalize="off" spellcheck="false" style="ime-mode:disabled" placeholder="메일주소 (자동 영문 입력)" aria-label="메일주소"'+d+'><input class="cm" placeholder="비고 (주로 어떤 건 담당)" aria-label="비고"'+d+'>'+(canWrite?'<button class="btn sm" type="button">삭제</button>':'');
     r.querySelector(".cd").value=p.dept||"";r.querySelector(".cn").value=p.name||"";r.querySelector(".cj").value=p.title||"";r.querySelector(".cp").value=p.phone||"";r.querySelector(".ce").value=p.email||"";r.querySelector(".cm").value=p.note||"";
+    engOnly(r.querySelector(".ce"));
     var b=r.querySelector("button");if(b)b.onclick=function(){cPull();C.editing.contacts.splice(idx,1);if(!C.editing.contacts.length)C.editing.contacts.push({});cCts()};
     h.appendChild(r);
   });
@@ -1359,7 +1448,7 @@ function sPick(id){
   var same=S.food.filter(function(x){return x.i&&x.i===r.i}).length;
   $("s_detail").innerHTML='<div class="panel editor"><div class="row between"><h2>'+esc(r.i||"수입사")+' <span class="mut">같은 수입사 데이터 '+same+'건</span></h2><button class="btn" id="sClose" type="button">닫기</button></div><dl class="kv">'+rows.map(function(x){return '<dt>'+esc(x[0])+'</dt><dd>'+esc(x[1])+'</dd>'}).join("")+'</dl>'+(canWrite?'<div class="row"><button class="btn primary" id="sAdd" type="button">내 원료 리스트에 추가</button><button class="btn" id="sSame" type="button">이 수입사 데이터만 보기</button></div>':'')+'</div>';
   $("sClose").onclick=function(){FS.sel=null;$("s_detail").textContent="";sRender()};
-  if($("sAdd"))$("sAdd").onclick=function(){M.prefill={name:r.m||r.p,type:"수입품 구매",supplier:r.i,maker:r.f||"",makerCountry:r.c||r.o||"",cost:u?String(Math.round(u.val*100)/100):"",cur:"KRW",origin:r.o||""};showTab("materials");mOpen("new")};
+  if($("sAdd"))$("sAdd").onclick=function(){M.prefill={name:r.m||r.p,type:"국내 매입",supplier:r.i,maker:r.f||"",makerCountry:r.c||r.o||"",cost:u?String(Math.round(u.val*100)/100):"",cur:"KRW"};showTab("materials");mOpen("new")};
   if($("sSame"))$("sSame").onclick=function(){$("s_imp").value=r.i;FS.sel=null;$("s_detail").textContent="";sRender()};
   $("s_detail").scrollIntoView({behavior:"smooth",block:"nearest"});
 }
@@ -1542,7 +1631,7 @@ function fFiltered(){
   return FD.rows.filter(function(r){
     if(se!==""&&String(r[1])!==se)return false;
     if(cn&&r[8]!==cn)return false;
-    if(cf){var c0=fConf(fPrice(r),r);if(!c0||c0.lv!==cf)return false}
+    if(cf){var c0=fConf(fPrice(r),r);if(!c0||(cf==="ok"?c0.lv!=="ok":(c0.lv!=="ok"&&c0.lv!=="hi")))return false}
     if(cut&&r[2]<cut)return false;
     return q.every(function(t){return r.s.indexOf(t)>=0});
   });
@@ -1675,7 +1764,7 @@ async function fPick(id){
   $("fClose").onclick=fClose;
   $("fImp").onclick=function(){fClose();$("f_q").value=r[3];FD.page=1;fRender()};
   $("fItm").onclick=function(){fClose();$("f_q").value=String(r[6]).split(",")[0].trim();FD.page=1;fRender()};
-  if($("fAdd"))$("fAdd").onclick=function(){fClose();M.prefill={name:r[4]||r[6],type:"수입품 구매",supplier:r[3],maker:r[7]||"",makerCountry:r[9]||r[8]||"",cost:p?String(Math.round(p.usd*100)/100):"",cur:"USD",origin:r[9]||r[8]||"",features:r[6]||""};showTab("materials");mOpen("new")};
+  if($("fAdd"))$("fAdd").onclick=function(){fClose();M.prefill={name:r[4]||r[6],type:"국내 매입",supplier:r[3],maker:r[7]||"",makerCountry:r[9]||r[8]||"",cost:p?String(Math.round(p.usd*100)/100):"",cur:"USD",features:r[6]||""};showTab("materials");mOpen("new")};
   var txt=await fGetLabel(r);if(FD.sel!==id||!$("fLbl"))return;
   $("fLbl").className="";$("fLbl").innerHTML=fLabelHtml(txt);
 }
@@ -1718,6 +1807,7 @@ $("p_q").addEventListener("input",pList);$("p_fs").addEventListener("change",pLi
 $("p_new").onclick=function(){if(!canWrite){toast("등록 권한이 없습니다");return}pOpen("new")};
 $("p_xls").onclick=pXls;
 $("m_q").addEventListener("input",mList);$("m_ft").addEventListener("change",mList);$("m_fc").addEventListener("change",mList);
+Array.prototype.forEach.call(document.querySelectorAll("#m_sub .stab"),function(b){b.onclick=function(){var s=b.getAttribute("data-sub");if(s==="calc"&&M.editing)mPull();mSub(s)}});
 $("m_new").onclick=function(){if(!canWrite){toast("등록 권한이 없습니다");return}mOpen("new")};
 $("m_xls").onclick=mXls;
 var sT=null;function sDebounce(){clearTimeout(sT);sT=setTimeout(sRender,180)}
