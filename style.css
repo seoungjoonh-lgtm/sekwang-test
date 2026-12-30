@@ -142,3 +142,30 @@ mark{background:var(--warn-soft);color:inherit;padding:0 1px;border-radius:2px}
 @media(max-width:700px){.ol{grid-template-columns:1fr 1fr}}
 .bar-in{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:3px}
 .bar-in>span{display:block;height:100%;background:var(--accent)}
+
+/* ⑦ 내 업무 진행 */
+.late{color:var(--bad);font-weight:700}
+.wl-txt{max-width:320px;white-space:normal;font-size:13px}
+.we-add{display:grid;grid-template-columns:150px 130px minmax(0,1fr) auto auto;gap:8px;align-items:center;margin-bottom:12px}
+.we-add.td-add{grid-template-columns:minmax(0,1fr) 150px auto}
+.tl-m{font-size:12px;font-weight:700;color:var(--muted);margin:14px 0 4px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.tlist .tl-m:first-child{margin-top:0}
+.tl{display:grid;grid-template-columns:84px 92px minmax(0,1fr) auto;gap:10px;align-items:baseline;padding:6px 4px;border-bottom:1px dashed var(--line)}
+.tl.editing{background:var(--accent-soft)}
+.tl-t{white-space:pre-wrap;overflow-wrap:anywhere}
+.tl-b{display:flex;gap:4px;opacity:.5}
+.tl:hover .tl-b,.tl-b:focus-within{opacity:1}
+.td{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:5px 2px;border-bottom:1px dashed var(--line)}
+.td.done label span{text-decoration:line-through;color:var(--muted)}
+.td-done{margin-top:8px}
+.td-done summary{cursor:pointer;padding:4px 0}
+.wm{padding:4px 14px 16px}
+.wm h3{font-size:13px;color:var(--accent);margin:16px 0 8px;letter-spacing:.03em}
+.wm-card{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
+.wm-card:hover,.wm-card:focus-visible{border-color:var(--accent);outline:none}
+.wm-head{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-bottom:6px}
+.wm-ev{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px;font-size:13px}
+.wm-ev li{display:grid;grid-template-columns:44px auto minmax(0,1fr);gap:8px;align-items:baseline}
+.wm-todo{margin-top:6px;font-size:13px;color:var(--warn)}
+.wm-text{min-height:260px;font-size:13px;margin-top:12px;font-family:var(--font)}
+@media(max-width:700px){.we-add,.we-add.td-add{grid-template-columns:1fr 1fr}#we_text,#wt_text{grid-column:1/-1}.tl{grid-template-columns:auto auto minmax(0,1fr)}.tl .tl-t{grid-column:1/-1}.tl .tl-b{grid-column:1/-1;opacity:1}}

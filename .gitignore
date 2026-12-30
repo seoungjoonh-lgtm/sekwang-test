@@ -2,3 +2,4 @@ node_modules/
 gas/Index.html
 gas/Seed.js
 gas/.clasp.json
+gas/WorklogSeed.js

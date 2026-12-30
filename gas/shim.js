@@ -126,5 +126,6 @@
   window.GAS_ASSETS=assets;
   window.GAS_DOCS_FOLDER=function(){return run("getDocsFolderUrl")};
   window.GAS_SHEET_URL=function(){return run("getSheetUrl")};
+  window.GAS_SEED_WORKLOG=async function(){var r=await run("seedWorklog");await load();return r};
   window.claude={use:async function(name){return caps[name]||null}};
 })();

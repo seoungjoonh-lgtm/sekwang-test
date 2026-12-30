@@ -3,8 +3,10 @@
  * 데이터: 이 스크립트가 붙어 있는 Google 스프레드시트 (컬렉션마다 시트 1개, 1행 = 문서 1건)
  * 서류: Google Drive "원료 수입관리 서류" 폴더 (컬렉션 / 원료·건 이름별 하위 폴더)
  */
-var COLS = ["materials", "imports", "orders", "lots", "quotes", "customers", "meta"];
-var SHEET_NAMES = { materials: "원료", imports: "수입진행", orders: "국내주문", lots: "재고LOT", quotes: "견적서", customers: "거래처", meta: "설정" };
+var COLS = ["materials", "imports", "orders", "lots", "quotes", "customers", "meta", "worklog"];
+// 업무진행(worklog)은 만든 사람만 봄: 행마다 owner(로그인 아이디)를 두고, 읽기·쓰기 모두 본인 것만 허용
+var PRIVATE_COLS = ["worklog"];
+var SHEET_NAMES = { materials: "원료", imports: "수입진행", orders: "국내주문", lots: "재고LOT", quotes: "견적서", customers: "거래처", meta: "설정", worklog: "업무진행" };
 var DOCS_FOLDER_NAME = "원료 수입관리 서류";
 // 시트에서 앞쪽에 보이게 할 열 순서 (나머지는 뒤에 자동 추가)
 var LEAD = {
@@ -14,7 +16,8 @@ var LEAD = {
   lots: ["id", "material", "lotNo", "inQty", "unit", "inDate", "expDate", "docs", "createdAt", "updatedAt"],
   quotes: ["id", "no", "date", "customerName", "items", "supply", "vatAmount", "total", "createdAt", "updatedAt"],
   customers: ["id", "name", "contacts", "createdAt", "updatedAt"],
-  meta: ["id"]
+  meta: ["id"],
+  worklog: ["id", "owner", "name", "category", "status", "partner", "customer", "events", "todos", "memo", "docs", "createdAt", "updatedAt"]
 };
 
 function doGet() {
@@ -92,14 +95,39 @@ function getAll(token) {
   var props = PropertiesService.getScriptProperties();
   if (typeof SEED !== "undefined" && !props.getProperty("seeded")) { importSeed_(); props.setProperty("seeded", "1"); }
   var data = {};
-  COLS.forEach(function (c) { data[c] = readCol_(c); });
+  COLS.forEach(function (c) {
+    var rows = readCol_(c);
+    if (PRIVATE_COLS.indexOf(c) >= 0) rows = rows.filter(function (d) { return String(d.owner || "") === me.id; });
+    data[c] = rows;
+  });
   return { rev: rev_(), data: data, me: me.name || me.id, role: me.role };
 }
 
 /** mode: "set"(전체 교체) | "update"(일부 필드) | "delete" */
 function writeDoc(token, col, id, data, mode) {
-  auth_(token);
+  var me = auth_(token);
+  if (PRIVATE_COLS.indexOf(col) >= 0) {
+    var cur = ownerOf_(col, id);
+    if (cur !== null && cur !== me.id) throw new Error("본인이 만든 기록만 고칠 수 있습니다");
+    if (mode !== "delete") { data = data || {}; data.owner = me.id; }
+  }
   return writeDoc_(col, id, data, mode);
+}
+/** 그 행의 owner (행이 없으면 null) */
+function ownerOf_(col, id) {
+  var sh = sheet_(col), h = headers_(sh), lr = sh.getLastRow(), oc = h.indexOf("owner");
+  if (lr < 2) return null;
+  var vals = sh.getRange(2, 1, lr - 1, Math.max(oc + 1, 1)).getValues();
+  for (var i = 0; i < vals.length; i++) if (String(vals[i][0]) === String(id)) return oc >= 0 ? String(vals[i][oc] || "") : "";
+  return null;
+}
+/** 업무진행 첫 데이터 넣기 (WorklogSeed.js 가 있을 때만, 본인 기록이 하나도 없을 때만) */
+function seedWorklog(token) {
+  var me = auth_(token);
+  if (typeof WORKLOG_SEED === "undefined") throw new Error("불러올 기초 자료가 없습니다");
+  if (readCol_("worklog").some(function (d) { return String(d.owner || "") === me.id; })) throw new Error("이미 기록이 있어 불러오지 않았습니다");
+  WORKLOG_SEED.forEach(function (d) { var x = JSON.parse(JSON.stringify(d)); delete x.id; x.owner = me.id; writeDoc_("worklog", Utilities.getUuid().replace(/-/g, "").slice(0, 20), x, "set"); });
+  return WORKLOG_SEED.length;
 }
 function writeDoc_(col, id, data, mode) {
   if (!id) throw new Error("id가 없습니다");
